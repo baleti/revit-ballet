@@ -15,7 +15,7 @@ public class SwitchToLastView : IExternalCommand
     {
         UIApplication uiApp = commandData.Application;
         UIDocument activeUidoc = uiApp.ActiveUIDocument;
-        Document activeDoc = activeUidoc.Document;
+        Document activeDoc = activeUidoc?.Document;
 
         // CRITICAL: Start diagnostic session to track execution and detect issues
         using (var diagnostics = CommandDiagnostics.StartCommand("SwitchToLastView", uiApp))
