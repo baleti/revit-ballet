@@ -245,6 +245,18 @@ namespace RevitBalletInstaller
                     ShowSuccessDialog();
                 else
                     OutputSuccessToConsole();
+
+                if (FailedYears.Count > 0)
+                {
+                    string failText = "Not installed for:\n  " + string.Join("\n  ", FailedYears);
+                    if (!quietMode)
+                        MessageBox.Show(failText, "Revit Ballet", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    else
+                    {
+                        Console.Error.WriteLine(failText);
+                        Environment.Exit(installationResults.Count > 0 ? 2 : 1);   // 2 = partial install, 1 = nothing installed
+                    }
+                }
             }
             catch (Exception ex)
             {
@@ -814,6 +826,8 @@ namespace RevitBalletInstaller
 
             foreach (var installation in installations)
             {
+              try
+              {
                 // Find version-specific DLL resource (e.g., installer._2024.revit-ballet.dll)
                 string dllResourcePattern = $"_{installation.Year}.revit-ballet.dll";
                 var dllResource = assembly.GetManifestResourceNames()
@@ -961,8 +975,16 @@ namespace RevitBalletInstaller
                         Log(2, $"  [Revit {installation.Year}] Hot-reload dir update failed: {ex.Message}");
                     }
                 }
+              }
+              catch (Exception yearEx)
+              {
+                // one unwritable year folder (policy, redirected profile) must not stop the other years
+                FailedYears.Add($"Revit {installation.Year}: {yearEx.Message}");
+              }
             }
         }
+
+        private readonly List<string> FailedYears = new List<string>();
 
         private void ExtractResourceSafe(string resourceName, string targetPath)
         {
