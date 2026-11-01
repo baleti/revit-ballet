@@ -1508,6 +1508,9 @@ namespace RevitBalletInstaller
                 {
                     try { Directory.Delete(balletFolder, true); } catch { }
                 }
+
+                // staged updates left by an install that ran while Revit was open
+                try { foreach (string upd in Directory.GetDirectories(yearDir, "revit-ballet.update*")) { try { Directory.Delete(upd, true); } catch { } } } catch { }
             }
         }
 
