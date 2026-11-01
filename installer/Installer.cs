@@ -99,6 +99,7 @@ namespace RevitBalletInstaller
                 {
                     ShortcutMode m;
                     if (Enum.TryParse(args[i + 1].Trim(), true, out m) && m != ShortcutMode.Prompt) BalletInstaller.ShortcutsMode = m;
+                    else if (!Enum.TryParse(args[i + 1].Trim(), true, out m)) Console.Error.WriteLine("Warning: unknown --shortcuts value '" + args[i + 1] + "' (valid: prompt, auto, none, ballet, all); using the default.");
                 }
             }
 
@@ -370,6 +371,10 @@ namespace RevitBalletInstaller
             {
                 messageText = "Installation completed, but no Revit versions were updated.\nThis might indicate missing DLL resources.";
             }
+            else
+            {
+                messageText += "\nFirst start of each Revit year: Revit shows \"Security - Unsigned Add-In\". Choose \"Always Load\", then exit Revit normally (the choice is saved on a clean exit).\n";
+            }
 
             // AutoSize + MaximumSize lets the label wrap with the same text engine that draws it (MeasureString wrapped differently and cut lines off)
             var messageLabel = new Label
@@ -463,6 +468,9 @@ namespace RevitBalletInstaller
                 }
                 Console.WriteLine("Restart Revit to load updates or use commands immediately via InvokeAddinCommand.");
             }
+
+            if (installationResults.Count > 0)
+                Console.WriteLine("Note: First start of each Revit year: Revit shows \"Security - Unsigned Add-In\". Choose \"Always Load\", then exit Revit normally (the choice is saved on a clean exit).");
         }
 
         private bool IsInstalled()
