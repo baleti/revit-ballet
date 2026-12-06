@@ -27,7 +27,7 @@ namespace RevitBallet.Commands.GridUi
         readonly TextBlock status, placeholder, close, historyButton;
         readonly Border searchBorder;
         bool framePending; Brush focusBrush;
-        Border statusBar, frame, frame1, frame2; TextBlock updateBadge; DispatcherTimer liveTimer; bool stale;
+        Border statusBar, frame; int grown; double grownW, grownH; TextBlock updateBadge; DispatcherTimer liveTimer; bool stale;
         Popup acPopup; ListBox acList; int acStart; bool acSetting;
         readonly System.Windows.Controls.Grid body;       // holds the grid, and a second one when a side pane is added
         GridSession side; GridControl sideGrid; bool sideActive; string sideTitle = "";
@@ -69,11 +69,20 @@ namespace RevitBallet.Commands.GridUi
         void UpdateFrame()
         {
             if (frame == null) return;
-            // pending edits: all 3 px; focused: the outer 2 px in the accent colour; otherwise a 1 px hairline. The reserved space is always 3 px.
-            Brush outer = framePending ? theme.Primary : IsActive ? FocusBrush() : theme.Outline;
-            frame.BorderBrush = outer;
-            frame1.BorderBrush = framePending ? theme.Primary : IsActive ? FocusBrush() : Brushes.Transparent;
-            frame2.BorderBrush = framePending ? theme.Primary : Brushes.Transparent;
+            // Pending edits: a 3 px accent border; focused: 2 px in the accent colour; otherwise a 1 px hairline. The window grows outward by the
+            // extra width while the border is thicker and shrinks back after, so the content never moves (the border sits outside the normal frame).
+            int t = framePending ? 3 : IsActive ? 2 : 1;
+            if (WindowState != WindowState.Normal || !IsLoaded) t = 1;
+            frame.BorderBrush = framePending ? theme.Primary : IsActive ? FocusBrush() : theme.Outline;
+            // Someone else (the placement code, the user resizing) changed the size since we grew: the current size is the base, nothing to undo.
+            if (grown > 0 && (Width != grownW || Height != grownH)) grown = 0;
+            int d = (t - 1) - grown;
+            frame.BorderThickness = new Thickness(t);
+            if (d != 0)
+            {
+                Left -= d; Top -= d; Width += 2 * d; Height += 2 * d;
+                grown = t - 1; grownW = Width; grownH = Height;
+            }
         }
 
         /// <summary>The Windows accent colour when it can be read, else the accent of the Revit theme.</summary>
@@ -254,10 +263,7 @@ namespace RevitBallet.Commands.GridUi
             System.Windows.Controls.Grid.SetRow(searchBorder, 0); System.Windows.Controls.Grid.SetRow(body, 1); System.Windows.Controls.Grid.SetRow(statusBar, 2);
             root.Children.Add(searchBorder); root.Children.Add(body); root.Children.Add(statusBar);
             WindowChrome.SetIsHitTestVisibleInChrome(searchBorder, true);
-            // three nested 1 px borders: the window always reserves 3 px at its outer edge, so the focus and pending colours never move the content
-            frame2 = new Border { BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1), Child = root };
-            frame1 = new Border { BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1), Child = frame2 };
-            frame = new Border { BorderBrush = theme.Outline, BorderThickness = new Thickness(1), Background = theme.Surface, Child = frame1 };
+            frame = new Border { BorderBrush = theme.Outline, BorderThickness = new Thickness(1), Background = theme.Surface, Child = root };
             Content = frame;
 
             debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
@@ -741,6 +747,7 @@ namespace RevitBallet.Commands.GridUi
             Top = waT + (waH - h) / 2;
             originalBounds = new Rect(Left, Top, Width, Height);
             screenState = span ? System.Windows.Forms.Screen.AllScreens.Length : 0;
+            grown = 0; UpdateFrame();          // the placement set the base bounds: grow outward again from there if the window is focused
         }
 
         void CycleScreens()

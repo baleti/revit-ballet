@@ -18,6 +18,7 @@ namespace RevitBallet.Commands
         private class CachedViewData
         {
             public string Fingerprint { get; set; }
+            public long Version { get; set; } = -1;                  // DocState.Version when saved; -1 = not watched, validate by fingerprint
             public List<Dictionary<string, object>> GridData { get; set; }
             public List<string> Columns { get; set; }
         }
@@ -36,6 +37,97 @@ namespace RevitBallet.Commands
         // Session cache (for OpenViewsInSession and OpenSheetsInSession) - keyed by cacheKey
         private static Dictionary<string, SessionCacheData> sessionCache =
             new Dictionary<string, SessionCacheData>();
+
+        // ---- event-driven validity -------------------------------------------------------------------------------------------
+        // Instead of scanning every view and viewport on each open (about 100 ms on a model with 1300 views, more than rebuilding the rows),
+        // a DocumentChanged handler bumps a per-document version when something that feeds these lists changed. The handler does the least
+        // possible on Revit's UI thread: id lookups in a HashSet, no element reads except for small batches of added elements.
+        private sealed class DocState
+        {
+            public long Version;
+            public HashSet<long> Tracked = new HashSet<long>();      // ids of every View (sheets included) and Viewport as of the last cache save
+            public bool Hooked;
+        }
+
+        private static readonly Dictionary<string, DocState> docStates = new Dictionary<string, DocState>();
+        private static readonly HashSet<Application> hookedApps = new HashSet<Application>();
+        private const int MaxInspectedAdded = 200;
+
+        private static long IdOf(ElementId id)
+        {
+#if REVIT2024 || REVIT2025 || REVIT2026
+            return id.Value;
+#else
+            return id.IntegerValue;
+#endif
+        }
+
+        private static DocState StateOf(Document doc, bool create)
+        {
+            string key = GetDocumentKey(doc);
+            DocState st;
+            if (docStates.TryGetValue(key, out st)) return st;
+            if (!create) return null;
+            return docStates[key] = new DocState();
+        }
+
+        /// <summary>Makes sure the document is watched and its tracked id set is current. Called when a cache entry is saved.</summary>
+        private static DocState EnsureState(Document doc)
+        {
+            var st = StateOf(doc, true);
+            try
+            {
+                var app = doc.Application;
+                if (hookedApps.Add(app))
+                {
+                    app.DocumentChanged += OnDocumentChanged;
+                    app.DocumentClosing += (s, e) => { try { var k = GetDocumentKey(e.Document); docStates.Remove(k); foreach (var key in documentCache.Keys.Where(x => x.StartsWith(k + ":")).ToList()) documentCache.Remove(key); sessionCache.Clear(); } catch { } };
+                }
+                st.Hooked = true;
+            }
+            catch (Exception) { st.Hooked = false; }
+            var tracked = new HashSet<long>();
+            foreach (var e in new FilteredElementCollector(doc).WhereElementIsNotElementType().OfClass(typeof(View))) tracked.Add(IdOf(e.Id));
+            foreach (var e in new FilteredElementCollector(doc).WhereElementIsNotElementType().OfClass(typeof(Viewport))) tracked.Add(IdOf(e.Id));
+            st.Tracked = tracked;
+            return st;
+        }
+
+        private static void OnDocumentChanged(object sender, Autodesk.Revit.DB.Events.DocumentChangedEventArgs e)
+        {
+            try
+            {
+                var doc = e.GetDocument();
+                var st = doc == null ? null : StateOf(doc, false);
+                if (st == null) return;
+                bool relevant = false;
+                foreach (var id in e.GetModifiedElementIds()) if (st.Tracked.Contains(IdOf(id))) { relevant = true; break; }
+                if (!relevant) foreach (var id in e.GetDeletedElementIds()) if (st.Tracked.Contains(IdOf(id))) { relevant = true; break; }
+                if (!relevant)
+                {
+                    var added = e.GetAddedElementIds();
+                    if (added.Count > MaxInspectedAdded) relevant = true;                 // a bulk operation: do not read hundreds of elements here
+                    else foreach (var id in added) { var el = doc.GetElement(id); if (el is View || el is Viewport) { relevant = true; break; } }
+                }
+                if (relevant) st.Version++;
+            }
+            catch (Exception) { }
+        }
+
+        /// <summary>The state string of every open model, or null when one of them is not watched (then the fingerprint is used).</summary>
+        private static string SessionVersions(Application app)
+        {
+            var parts = new List<string>();
+            foreach (Document doc in app.Documents)
+            {
+                if (doc.IsLinked || doc.IsFamilyDocument) continue;
+                var st = StateOf(doc, false);
+                if (st == null || !st.Hooked) return null;
+                parts.Add(GetDocumentKey(doc) + "#" + st.Version);
+            }
+            parts.Sort(StringComparer.Ordinal);
+            return "v:" + string.Join("||", parts);
+        }
 
         /// <summary>
         /// Generates a fingerprint for a document's view state.
@@ -172,6 +264,19 @@ namespace RevitBallet.Commands
             columns = null;
 
             string docKey = GetDocumentKey(doc) + ":" + cacheKey;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+
+            // watched document: valid while nothing relevant changed, no scan of the model at all
+            var st = StateOf(doc, false);
+            if (st != null && st.Hooked && documentCache.TryGetValue(docKey, out var watched) && watched.Version >= 0)
+            {
+                bool ok = watched.Version == st.Version;
+                Log.Info("ViewDataCache", cacheKey + (ok ? " hit" : " stale") + " (event versions) in " + sw.ElapsedMilliseconds + " ms");
+                if (!ok) return false;
+                gridData = watched.GridData; columns = watched.Columns;
+                return true;
+            }
+
             string currentFingerprint = GetDocumentFingerprint(doc);
 
             // Check if we have cached data
@@ -210,10 +315,14 @@ namespace RevitBallet.Commands
             List<string> columns)
         {
             string docKey = GetDocumentKey(doc) + ":" + cacheKey;
-            string fingerprint = GetDocumentFingerprint(doc);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var st = EnsureState(doc);
+            string fingerprint = st.Hooked ? "" : GetDocumentFingerprint(doc);
+            Log.Info("ViewDataCache", cacheKey + " saved (" + gridData.Count + " rows) in " + sw.ElapsedMilliseconds + " ms, watched=" + st.Hooked);
 
             documentCache[docKey] = new CachedViewData
             {
+                Version = st.Hooked ? st.Version : -1,
                 Fingerprint = fingerprint,
                 GridData = gridData,
                 Columns = columns
@@ -245,7 +354,7 @@ namespace RevitBallet.Commands
             gridData = null;
             columns = null;
 
-            string currentFingerprint = GetSessionFingerprint(app);
+            string currentFingerprint = SessionVersions(app) ?? GetSessionFingerprint(app);
 
             if (sessionCache.TryGetValue(cacheKey, out var cached))
             {
@@ -281,7 +390,9 @@ namespace RevitBallet.Commands
             List<Dictionary<string, object>> gridData,
             List<string> columns)
         {
-            string fingerprint = GetSessionFingerprint(app);
+            foreach (Document d in app.Documents)
+                if (!d.IsLinked && !d.IsFamilyDocument) { var st0 = StateOf(d, false); if (st0 == null || !st0.Hooked) EnsureState(d); }
+            string fingerprint = SessionVersions(app) ?? GetSessionFingerprint(app);
 
             sessionCache[cacheKey] = new SessionCacheData
             {
