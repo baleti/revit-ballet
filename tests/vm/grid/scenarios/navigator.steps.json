@@ -1,0 +1,6 @@
+[
+ {"waitwin":60000, "name":"open", "expect":"Total: [0-9]+"},
+ {"keys":"gridnav-B", "name":"find the other level", "sleepafter":600, "expect":"Filtered: 1, Total"},
+ {"keys":"{ENTER}", "name":"open it", "sleepafter":8000, "expect":"Filtered: 1, Total"},
+ {"shot":"navigator-opened"}
+]

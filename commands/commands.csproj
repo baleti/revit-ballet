@@ -61,6 +61,11 @@
     <DebugType>none</DebugType>
   </PropertyGroup>
 
+  <!-- Grid font (SIL OFL), extracted to runtime/fonts on first use -->
+  <ItemGroup>
+    <EmbeddedResource Include="DataGrid\Wpf\Fonts\JetBrainsMono-Regular.ttf" LogicalName="RevitBallet.Fonts.JetBrainsMono-Regular.ttf" />
+  </ItemGroup>
+
   <!-- UI-agnostic core logic (filter engine, sorting, naming) -->
   <ItemGroup>
     <ProjectReference Include="..\core\RevitBallet.Core.csproj" />

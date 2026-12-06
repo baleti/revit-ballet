@@ -1,0 +1,8 @@
+[
+ {"waitwin":60000, "name":"open", "expect":"^Selected: 1, Filtered: 30, Total: 30"},
+ {"keys":"{TAB}", "name":"to grid"},
+ {"keys":"+{DOWN}+{DOWN}", "name":"three rows", "expect":"Selected: 3,"},
+ {"keys":"{DELETE}", "name":"delete", "sleepafter":600, "expect":"^Selected: 1, Filtered: 27, Total: 27"},
+ {"keys":"{ENTER}", "name":"accept"},
+ {"wait":1500}
+]

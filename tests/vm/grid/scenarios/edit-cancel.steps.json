@@ -1,0 +1,12 @@
+[
+ {"waitwin":60000, "name":"open", "expect":"^Selected: 1, Filtered: 3, Total: 3"},
+ {"keys":"{TAB}", "name":"to grid"},
+ {"keys":"{F2}", "name":"edit mode", "expect":"EDIT MODE"},
+ {"only":"legacy", "keys":"{RIGHT}{RIGHT}", "name":"to sheet name"},
+ {"only":"wpf", "keys":"{RIGHT}", "name":"to sheet name"},
+ {"clip":"Zed"},
+ {"keys":"^v", "name":"paste", "expect":"1 pending edits"},
+ {"keys":"{ESC}", "name":"leave edit mode", "expect":"^Selected: [0-9], Filtered: 3, Total: 3 \\(1 pending edits\\)$"},
+ {"keys":"{ESC}", "name":"cancel"},
+ {"wait":2000}
+]

@@ -1,0 +1,11 @@
+[
+ {"waitwin":60000, "name":"open", "expect":"Filtered: 12, Total: 12"},
+ {"keys":"{TAB}{DOWN}{DOWN}", "name":"to the grid"},
+ {"shot":"edit-look-browse"},
+ {"keys":"{F2}", "name":"edit mode", "expect":"EDIT MODE"},
+ {"only":"legacy", "keys":"{RIGHT}", "name":"to sheet number"},
+ {"keys":"+{DOWN}+{DOWN}+{RIGHT}", "name":"rectangle", "expect":"Selected: 3,"},
+ {"shot":"edit-look-selected"},
+ {"keys":"{ESC}{ESC}", "name":"cancel"},
+ {"wait":1500}
+]

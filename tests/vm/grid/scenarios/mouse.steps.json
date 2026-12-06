@@ -1,0 +1,14 @@
+[
+ {"waitwin":60000, "name":"open", "expect":"Filtered: 200, Total: 200"},
+ {"click":[320,93], "name":"click header: sort by mark", "sleepafter":400, "expect":"^Selected: 1, Filtered: 200"},
+ {"click":[100,121], "name":"click row 0", "expect":"^Selected: 1,"},
+ {"mods":"ctrl"},
+ {"click":[100,173], "name":"ctrl-click row 2", "expect":"^Selected: 2,"},
+ {"mods":"shift"},
+ {"click":[100,251], "name":"shift-click row 5 (range from the anchor)", "expect":"^Selected: 4,"},
+ {"drag":[100,147,100,225], "name":"drag rows 1 to 4", "expect":"^Selected: 4,"},
+ {"shot":"mouse-selected"},
+ {"wheel":[100,200,-5], "name":"wheel down 5 notches", "expect":"Filtered: 200"},
+ {"dblclick":[100,121], "name":"double click accepts the row under the pointer"},
+ {"wait":1500}
+]

@@ -210,6 +210,8 @@ var selected = CustomGUIs.DataGrid(gridData, propertyNames, false);
 
 **Registering custom handlers** (in `RevitBallet.cs` OnStartup): build a `CustomGUIs.ColumnHandler` with `ColumnName`, `Getter`, `Setter`, optional `Validator`, and call `ColumnHandlerRegistry.Register(...)`.
 
+**The grid UI** has two implementations behind this one call: the new custom-drawn WPF grid (`commands/DataGrid/Wpf/`, logic in `core/Grid/`) and the old WinForms `DataGridView` one (setting `datagrid-ui=legacy`). New code should work with both; modeless use is `CustomGUIs.DataGridNavigator` / `DataGridModeless`. Keys, settings, architecture, modeless rules and how to test: `docs/datagrid.md`. Grid behaviour is tested on Linux (`dotnet test core/tests`) and with real keyboard/mouse in real Revit (`tests/vm/grid/run-all.sh`, same scenarios against both grids).
+
 Full details: `commands/DataGrid/IMPLEMENTATION_SUMMARY.md`. Code across `DataGrid.ColumnHandlers.cs`, `.Validation.cs`, `.EditMode.cs`, `.EditApply.cs`, `.Main.cs`.
 
 ## Building and Deploying

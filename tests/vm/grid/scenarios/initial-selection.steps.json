@@ -1,0 +1,7 @@
+[
+ {"waitwin":60000, "name":"open", "expect":"Filtered: 200, Total: 200"},
+ {"only":"wpf", "name":"three rows selected", "title":"^Selected: 3, Filtered: 200"},
+ {"shot":"initial-selection"},
+ {"keys":"{ENTER}", "name":"accept"},
+ {"wait":1500}
+]

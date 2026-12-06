@@ -1,0 +1,10 @@
+[
+ {"waitwin":150000, "name":"open", "expect":"Filtered: 50000, Total: 50000"},
+ {"wait":1500},
+ {"shot":"perf50k"},
+ {"keys":"element 4999", "name":"search", "sleepafter":1500, "expect":"Total: 50000"},
+ {"keys":"^a{BACKSPACE}steel", "name":"search no match", "sleepafter":1500},
+ {"keys":"^a{BACKSPACE}door 12", "name":"search two terms", "sleepafter":1500},
+ {"keys":"{ESC}", "name":"escape"},
+ {"wait":1500}
+]

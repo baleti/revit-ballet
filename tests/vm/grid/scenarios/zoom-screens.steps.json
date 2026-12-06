@@ -1,0 +1,13 @@
+[
+ {"waitwin":60000, "name":"open", "expect":"Filtered: 60, Total: 60"},
+ {"shot":"zoom-0"},
+ {"keys":"^{+}^{+}^{+}", "name":"zoom in", "sleepafter":500},
+ {"shot":"zoom-in"},
+ {"keys":"^{-}^{-}^{-}^{-}^{-}", "name":"zoom out", "sleepafter":500},
+ {"shot":"zoom-out"},
+ {"keys":"%s", "name":"Alt+S maximise", "sleepafter":800},
+ {"shot":"maximised"},
+ {"keys":"%s", "name":"Alt+S restore", "sleepafter":800, "expect":"Filtered: 60, Total: 60"},
+ {"keys":"{ESC}", "name":"cancel"},
+ {"wait":1500}
+]

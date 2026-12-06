@@ -1,0 +1,12 @@
+[
+ {"waitwin":60000, "name":"open", "expect":"^Selected: 1, Filtered: 5, Total: 5"},
+ {"keys":"{TAB}", "name":"to grid"},
+ {"keys":"{F2}", "name":"edit mode", "expect":"EDIT MODE"},
+ {"only":"legacy", "keys":"{RIGHT}", "name":"to sheet number"},
+ {"keys":"+{DOWN}+{DOWN}", "name":"three cells", "expect":"Selected: 3,"},
+ {"keys":"{F2}", "name":"advanced dialog", "sleepafter":1500},
+ {"keys":"{{}{}}-v2", "name":"pattern"},
+ {"keys":"{ENTER}", "name":"dialog ok", "sleepafter":800, "expect":"3 pending edits"},
+ {"keys":"{ENTER}", "name":"accept"},
+ {"wait":2500}
+]

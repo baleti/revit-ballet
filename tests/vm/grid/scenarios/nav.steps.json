@@ -1,0 +1,10 @@
+[
+ {"waitwin":40000, "name":"open", "expect":"^Selected: 1, Filtered: 3000, Total: 3000"},
+ {"keys":"\"item 12\"", "name":"search", "sleepafter":600, "expect":"Filtered: 111, Total: 3000"},
+ {"wait":300, "name":"first match preselected", "expect":"^Selected: 1, Filtered: 111"},
+ {"keys":"{DOWN}", "name":"down from search", "expect":"^Selected: 1,"},
+ {"keys":"{DOWN}", "name":"down in grid", "expect":"^Selected: 1,"},
+ {"keys":"+{DOWN}+{DOWN}", "name":"shift range", "expect":"^Selected: 3,"},
+ {"keys":"{ENTER}", "name":"accept"},
+ {"wait":1500}
+]

@@ -183,38 +183,16 @@ public class OpenSheetsInDocument : IExternalCommand
         // 4. Show the grid
         // ─────────────────────────────────────────────────────────────
         CustomGUIs.SetCurrentUIDocument(uidoc);
-        List<Dictionary<string, object>> selectedRows =
-            CustomGUIs.DataGrid(gridData, columns, false, initialSelectionIndices);
-
-        // ─────────────────────────────────────────────────────────────
-        // 5. Apply any pending edits to Revit elements
-        // ─────────────────────────────────────────────────────────────
-        bool editsWereApplied = false;
-        if (CustomGUIs.HasPendingEdits() && !CustomGUIs.WasCancelled())
-        {
-            CustomGUIs.ApplyCellEditsToEntities();
-            editsWereApplied = true;
-
-            // Invalidate cache since edits may have changed sheet names
-            ViewDataCache.InvalidateDocument(doc, "sheets");
-        }
-
-        // ─────────────────────────────────────────────────────────────
-        // 6. Open every selected sheet
-        //    BUT skip if user made edits (stay in current view instead)
-        // ─────────────────────────────────────────────────────────────
-        if (!editsWereApplied)
-        {
-            List<ViewSheet> selectedSheets = CustomGUIs.ExtractOriginalObjects<ViewSheet>(selectedRows);
-
-            if (selectedSheets != null && selectedSheets.Any())
+        // Modeless where available: the grid stays open, Enter opens the selected sheets, edits apply as they are made.
+        CustomGUIs.DataGridNavigator(gridData, columns, initialSelectionIndices,
+            selectedRows =>
             {
-                foreach (ViewSheet sheet in selectedSheets)
-                {
-                    uidoc.RequestViewChange(sheet);
-                }
-            }
-        }
+                List<ViewSheet> selectedSheets = CustomGUIs.ExtractOriginalObjects<ViewSheet>(selectedRows);
+                if (selectedSheets != null)
+                    foreach (ViewSheet sheet in selectedSheets)
+                        uidoc.RequestViewChange(sheet);
+            },
+            onEditsApplied: () => ViewDataCache.InvalidateDocument(doc, "sheets"));
 
         return Result.Succeeded;
     }

@@ -1,0 +1,5 @@
+[
+ {"waitwin":60000, "name":"open", "expect":"Filtered: 10, Total: 10"},
+ {"keys":" ", "name":"space"},
+ {"wait":1500}
+]

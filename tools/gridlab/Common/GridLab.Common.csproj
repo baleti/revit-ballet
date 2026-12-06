@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net48;net8.0-windows</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>GridLab</RootNamespace>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="RevitBallet.Core" Condition="false" />
+    <Compile Include="..\..\..\core\Filtering\*.cs;..\..\..\core\Sorting\*.cs" LinkBase="Core" />
+  </ItemGroup>
+</Project>

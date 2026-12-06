@@ -1,0 +1,12 @@
+[
+ {"waitwin":60000, "name":"open", "expect":"^Selected: 1, Filtered: 4, Total: 4"},
+ {"keys":"vv", "name":"type Revit shortcut letters into the search box", "sleepafter":600, "expect":"Filtered: 0, Total: 4"},
+ {"shot":"modeless-typed"},
+ {"keys":"^a{BACKSPACE}", "name":"clear", "sleepafter":500, "expect":"Filtered: 4, Total: 4"},
+ {"keys":"{TAB}{F2}{RIGHT}", "name":"edit mode on sheet name", "expect":"EDIT MODE"},
+ {"clip":"Live1\r\nLive2"},
+ {"keys":"^v", "name":"paste", "sleepafter":2500, "expect":"Total: 4 \\[EDIT MODE\\]$"},
+ {"keys":"{ESC}", "name":"leave edit mode", "expect":"^Selected: 0|^Selected: 1"},
+ {"keys":"{ENTER}", "name":"activate while open", "sleepafter":2500, "expect":"^Selected: [0-9], Filtered: 4, Total: 4$"},
+ {"shot":"modeless-after-activate"}
+]

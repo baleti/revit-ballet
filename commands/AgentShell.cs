@@ -143,6 +143,13 @@ namespace RevitBallet.Commands
             protected override Assembly Load(AssemblyName name)
             {
                 if (self != null && name.Name == self.GetName().Name) return self;
+                // RevitBallet.Core is private to the reloaded runtime when the hot-reload folder carries one: it changes together with the commands
+                // (data grid session, filter engine) and nothing crosses the shell boundary except primitives. The contract assembly stays shared.
+                if (name.Name == "RevitBallet.Core")
+                {
+                    var core = Path.Combine(dir, "RevitBallet.Core.dll");
+                    if (File.Exists(core)) { using (var ms = new MemoryStream(File.ReadAllBytes(core))) return LoadFromStream(ms); }
+                }
                 // shared with the shell: whatever is already loaded under that name (contract assembly, Newtonsoft.Json, Revit API ...)
                 var loaded = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => !a.IsDynamic && a.GetName().Name == name.Name && GetLoadContext(a) != this);
                 if (loaded != null) return loaded;

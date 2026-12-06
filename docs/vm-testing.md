@@ -232,3 +232,10 @@ then only the checks that need Revit (about 10 s). About 30 s end to end.
 
 Not reloadable, so reinstall and restart Revit after changing them: the shell (`commands/AgentShell.cs`, `Server.cs`), the installer, the
 engine DLLs, and anything that adds a dependency DLL. The full matrix (`ci.sh`, all years, parallel) stays the gate before a push to main.
+
+
+## Data grid tests
+
+The data grid (`docs/datagrid.md`) has its own real-input tests in `tests/vm/grid/` (see its README): scenarios that open the grid inside Revit and
+drive it with real keyboard and mouse events, run against both the new and the old grid, with the model read back after edits.
+`tests/vm/grid/run-matrix.sh` runs them for every Revit year.

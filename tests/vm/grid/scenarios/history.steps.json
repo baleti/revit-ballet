@@ -1,0 +1,12 @@
+[
+ {"waitwin":60000, "name":"open", "expect":"Filtered: 400, Total: 400"},
+ {"keys":"doors", "name":"type", "sleepafter":500, "expect":"Filtered: 100, Total: 400"},
+ {"keys":"{TAB}", "name":"leave the box: recorded"},
+ {"keys":"%d", "name":"back to the box (Alt+D)"},
+ {"keys":"^a{BACKSPACE}", "name":"clear", "sleepafter":500, "expect":"Filtered: 400, Total: 400"},
+ {"keys":"{F4}", "name":"history list", "sleepafter":600},
+ {"shot":"history-popup"},
+ {"keys":"{ENTER}", "name":"pick the newest", "sleepafter":600, "expect":"Filtered: 100, Total: 400"},
+ {"keys":"{ESC}", "name":"cancel"},
+ {"wait":1500}
+]

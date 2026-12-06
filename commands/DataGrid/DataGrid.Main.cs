@@ -139,6 +139,21 @@ public partial class CustomGUIs
             commandName = InferCommandNameFromCallStack();
         }
 
+        // New WPF grid (see docs/datagrid-ui-evaluation.md); the WinForms DataGridView below stays as the "legacy" fallback.
+        if (DataGridUiMode() == "wpf")
+        {
+            _wpfWindowShown = false;
+            try
+            {
+                return DataGridWpf(entries, propertyNames, spanAllScreens, initialSelectionIndices, onDeleteEntries, commandName, returnAllEntries);
+            }
+            catch (Exception ex) when (!_wpfWindowShown)
+            {
+                // the window never appeared (font, theme, handle problem): fall back to the WinForms grid so the command still works
+                Log.Info("DataGrid", "WPF grid failed before showing, using the legacy grid: " + ex);
+            }
+        }
+
         // CRITICAL: Assign unique internal IDs to all entries for stable edit tracking
         // This ensures edits are correctly applied even when filters change row order
         AssignInternalIdsToEntries(entries);

@@ -126,8 +126,9 @@ namespace RevitBallet.Commands.Agent
             JObject req;
             try { req = JObject.Parse(body ?? ""); }
             catch (Exception) { throw new AgentException(400, "bad_request", "body must be a JSON object"); }
-            var job = core.Submit((string)req["engine"], (string)req["code"], (int?)req["timeoutMs"] ?? 0, (string)req["session"], client, (string)req["requestId"], ParsePolicy(req["dialogPolicy"]));
-            int wait = (int?)req["wait"] ?? 0;
+            // a field of the wrong type is the caller's mistake (400), not a server error
+            var job = core.Submit(StringField(req, "engine"), StringField(req, "code"), IntField(req, "timeoutMs"), StringField(req, "session"), client, StringField(req, "requestId"), ParsePolicy(req["dialogPolicy"]));
+            int wait = IntField(req, "wait");
             if (wait > 0) await Task.Run(() => core.WaitFinal(job, wait));
             await Json(stream, job.Done.IsSet ? 200 : 202, job.ToJson());
         }
@@ -148,6 +149,22 @@ namespace RevitBallet.Commands.Agent
             int wait = (int?)req["wait"] ?? 0;
             if (wait > 0) await Task.Run(() => core.WaitFinal(job, wait));
             await Json(stream, job.Done.IsSet ? 200 : 202, job.ToJson());
+        }
+
+        private static string StringField(JObject req, string name)
+        {
+            var t = req[name];
+            if (t == null || t.Type == JTokenType.Null) return null;
+            if (t.Type != JTokenType.String) throw new AgentException(400, "bad_request", "'" + name + "' must be a string");
+            return (string)t;
+        }
+
+        private static int IntField(JObject req, string name)
+        {
+            var t = req[name];
+            if (t == null || t.Type == JTokenType.Null) return 0;
+            if (t.Type != JTokenType.Integer) throw new AgentException(400, "bad_request", "'" + name + "' must be an integer");
+            return (int)t;
         }
 
         private static async Task Events(Stream stream, Job job)

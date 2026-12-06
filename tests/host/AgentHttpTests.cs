@@ -91,6 +91,8 @@ namespace RevitBallet.Agent.Tests
             {
                 Assert.Equal(400, rig.Http("POST", "/v1/jobs", "not json").Status);
                 Assert.Equal(400, rig.Http("POST", "/v1/jobs", "{\"engine\":\"roslyn\"}").Status);          // no code
+                Assert.Equal(400, rig.Http("POST", "/v1/jobs", "{\"engine\":\"roslyn\",\"code\":{\"a\":1}}").Status);   // code of the wrong type: the caller's mistake, not a 500
+                Assert.Equal(400, rig.Http("POST", "/v1/jobs", "{\"engine\":\"roslyn\",\"code\":\"ok 1\",\"timeoutMs\":\"soon\"}").Status);
                 Assert.Equal(404, rig.Http("POST", "/v1/jobs", Body("nope", "ok 1")).Status);               // unknown engine
                 var (s409, b409) = rig.Http("POST", "/v1/jobs", Body("cpython3", "ok 1"));                  // known but not installed
                 Assert.Equal(409, s409);

@@ -1,0 +1,42 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+@font-face { font-family: "JetBrains Mono"; src: url("fonts/JetBrainsMono-Regular.ttf"); }
+:root { --surface:#201a17; --alt:#261f1b; --head:#2c2420; --text:#ece0da; --dim:#d6c3b7; --primary:#ffb77f; --outline:#51443b; --sel:#4a3526; --rowh:26px; }
+* { box-sizing: border-box; }
+html, body { margin:0; height:100%; background:var(--surface); color:var(--text); font: 12.5px "JetBrains Mono", Consolas, monospace; overflow:hidden; user-select:none; }
+#q { position:absolute; top:0; left:0; right:0; height:34px; background:var(--head); color:var(--text); border:0; border-bottom:1px solid var(--outline); padding:0 12px; font:inherit; outline:none; user-select:text; }
+#head { position:absolute; top:34px; left:0; right:0; height:32px; background:var(--head); border-bottom:1px solid var(--outline); overflow:hidden; }
+#head div, .row div { position:absolute; top:0; height:100%; line-height:var(--rowh); padding:0 4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#head div { line-height:32px; color:var(--dim); font-weight:700; }
+#body { position:absolute; top:66px; left:0; right:0; bottom:0; overflow:auto; }
+#spacer { width:1px; }
+#rows { position:absolute; top:0; left:0; will-change:transform; }
+.row { position:absolute; left:0; height:var(--rowh); }
+.row.alt { background:var(--alt); }
+.row.sel { background:var(--sel); border-radius:6px; box-shadow: inset 3px 0 0 var(--primary); }
+::-webkit-scrollbar { width:8px; height:8px; } ::-webkit-scrollbar-thumb { background:var(--outline); border-radius:4px; } ::-webkit-scrollbar-track { background:transparent; }
+</style></head><body>
+<input id="q" type="text" placeholder="search"><div id="head"></div><div id="body"><div id="spacer"></div><div id="rows"></div></div>
+<script>
+const RH = 26, BUF = 30; let cols = [], widths = [], total = 0, offs = [], W = 0; let cache = new Map(); let selAll = false; const sel = new Set(); let pendingOp = null; let waiting = false;
+const body = document.getElementById('body'), spacer = document.getElementById('spacer'), rowsEl = document.getElementById('rows'), head = document.getElementById('head');
+const post = m => window.chrome.webview.postMessage(m);
+function layout() { offs = []; W = 12; for (const w of widths) { offs.push(W); W += w; } spacer.style.height = (total * RH) + 'px'; spacer.style.width = W + 'px'; rowsEl.style.width = W + 'px';
+  head.innerHTML = ''; cols.forEach((c, i) => { const d = document.createElement('div'); d.style.left = offs[i] + 'px'; d.style.width = widths[i] + 'px'; d.textContent = c.toLowerCase(); head.appendChild(d); }); }
+function visibleRange() { const first = Math.max(0, Math.floor(body.scrollTop / RH)); const last = Math.min(total - 1, first + Math.ceil(body.clientHeight / RH)); return [first, last]; }
+function needRows() { const [f, l] = visibleRange(); const a = Math.max(0, f - BUF), b = Math.min(total - 1, l + BUF); let miss = false; for (let i = f; i <= l; i++) if (!cache.has(i)) { miss = true; break; }
+  if (miss) { let s = a; while (s <= b && cache.has(s)) s++; post({ t: 'need', start: a, count: b - a + 1 }); return false; } return true; }
+function render() { const [f, l] = visibleRange(); rowsEl.textContent = ''; const frag = document.createDocumentFragment();
+  for (let i = f; i <= l; i++) { const r = cache.get(i); if (!r) continue; const el = document.createElement('div'); el.className = 'row' + ((i & 1) ? ' alt' : '') + ((selAll || sel.has(i)) ? ' sel' : ''); el.style.top = (i * RH) + 'px'; el.style.width = W + 'px';
+    for (let c = 0; c < r.length; c++) { const d = document.createElement('div'); d.style.left = offs[c] + 'px'; d.style.width = widths[c] + 'px'; d.textContent = r[c]; el.appendChild(d); } frag.appendChild(el); }
+  rowsEl.appendChild(frag); head.scrollLeft = body.scrollLeft; }
+function paint() { if (needRows()) { render(); if (pendingOp !== null) { const op = pendingOp; pendingOp = null; requestAnimationFrame(() => requestAnimationFrame(() => post({ t: 'painted', op }))); } } else waiting = true; }
+body.addEventListener('scroll', () => { requestAnimationFrame(paint); });
+window.chrome.webview.addEventListener('message', ev => { const m = ev.data;
+  if (m.t === 'init') { cols = m.columns; widths = m.widths; total = m.total; cache = new Map(); layout(); body.scrollTop = 0; pendingOp = m.op; paint(); }
+  else if (m.t === 'rows') { for (let i = 0; i < m.data.length; i++) cache.set(m.start + i, m.data[i]); if (waiting) { waiting = false; paint(); } }
+  else if (m.t === 'total') { total = m.n; cache = new Map(); sel.clear(); selAll = false; layout(); body.scrollTop = 0; pendingOp = m.op; paint(); }
+  else if (m.t === 'scroll') { pendingOp = m.op; body.scrollTop = m.row * RH; requestAnimationFrame(paint); }
+  else if (m.t === 'selectRows') { selAll = false; sel.clear(); m.rows.forEach(i => sel.add(i)); pendingOp = m.op; paint(); }
+  else if (m.t === 'selectAll') { selAll = true; pendingOp = m.op; paint(); } });
+post({ t: 'ready' });
+</script></body></html>

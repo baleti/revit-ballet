@@ -149,26 +149,16 @@ public class OpenViewInDocument : IExternalCommand
             : new List<int>();
 
         CustomGUIs.SetCurrentUIDocument(uidoc);
-        List<Dictionary<string, object>> selectedRows =
-            CustomGUIs.DataGrid(gridData, columns, false, initialSelectionIndices);
-
-        bool editsWereApplied = false;
-        if (CustomGUIs.HasPendingEdits() && !CustomGUIs.WasCancelled())
-        {
-            CustomGUIs.ApplyCellEditsToEntities();
-            editsWereApplied = true;
-            ViewDataCache.InvalidateDocument(doc, "views");
-        }
-
-        if (!editsWereApplied)
-        {
-            List<View> selectedViews = CustomGUIs.ExtractOriginalObjects<View>(selectedRows);
-            if (selectedViews != null)
+        // Modeless where available: the grid stays open, Enter opens the selected views, edits apply as they are made.
+        CustomGUIs.DataGridNavigator(gridData, columns, initialSelectionIndices,
+            selectedRows =>
             {
-                foreach (View view in selectedViews)
-                    uidoc.RequestViewChange(view);
-            }
-        }
+                List<View> selectedViews = CustomGUIs.ExtractOriginalObjects<View>(selectedRows);
+                if (selectedViews != null)
+                    foreach (View view in selectedViews)
+                        uidoc.RequestViewChange(view);
+            },
+            onEditsApplied: () => ViewDataCache.InvalidateDocument(doc, "views"));
 
         return Result.Succeeded;
     }

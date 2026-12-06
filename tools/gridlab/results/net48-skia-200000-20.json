@@ -1,0 +1,75 @@
+{
+  "Backend": "skia",
+  "Framework": ".NET Framework 4.8.9261.0",
+  "Rows": 200000,
+  "Cols": 20,
+  "ColdOpenMs": 521.283,
+  "WarmOpenMs": 33.8952,
+  "SelectAllMs": 7.4851,
+  "IndexBuildMs": 6476.7524,
+  "Filters": [
+    {
+      "query": "door",
+      "rows": 20215,
+      "engineMs": 379.4,
+      "paintMs": 5.2
+    },
+    {
+      "query": "door fire",
+      "rows": 20215,
+      "engineMs": 316.6,
+      "paintMs": 4.4
+    },
+    {
+      "query": "door || window",
+      "rows": 40087,
+      "engineMs": 459.3,
+      "paintMs": 1.9
+    },
+    {
+      "query": "!glazed",
+      "rows": 144896,
+      "engineMs": 319.1,
+      "paintMs": 2.2
+    },
+    {
+      "query": "\"fire door\"",
+      "rows": 0,
+      "engineMs": 278.5,
+      "paintMs": 1.5
+    },
+    {
+      "query": "$level:Level 2",
+      "rows": 133401,
+      "engineMs": 1743.4,
+      "paintMs": 1.9
+    },
+    {
+      "query": ">50",
+      "rows": 200000,
+      "engineMs": 228.4,
+      "paintMs": 2.6
+    },
+    {
+      "query": "*Type 2*",
+      "rows": 0,
+      "engineMs": 9951.1,
+      "paintMs": 0.8
+    },
+    {
+      "query": "fire glazed oak",
+      "rows": 5518,
+      "engineMs": 373.9,
+      "paintMs": 2.0
+    }
+  ],
+  "ScrollFps": 168.5,
+  "ScrollP50Ms": 5.84,
+  "ScrollP95Ms": 7.98,
+  "ScrollMaxMs": 9.17,
+  "MemAfterOpenMB": 991.9,
+  "MemAfterCloseMB": 996.5,
+  "MemBaselineMB": 962.1,
+  "ExternalMB": 0.0,
+  "Notes": null
+}

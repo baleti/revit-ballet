@@ -1,0 +1,422 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Shell;
+using System.Windows.Threading;
+using RevitBallet.Core.Grid;
+
+namespace RevitBallet.Commands.GridUi
+{
+    /// <summary>
+    /// The window around a <see cref="GridControl"/>: caption strip with the counts, rounded search box with history, footer hints.
+    /// Borderless (WindowChrome keeps move, resize and snap). Works as a modal dialog or modeless, owned by Revit's main window.
+    /// </summary>
+    internal sealed class GridWindow : Window
+    {
+        readonly GridSession session;
+        readonly GridTheme theme;
+        readonly GridControl grid;
+        readonly TextBox search;
+        readonly TextBlock status, hint, placeholder, close, historyButton;
+        readonly Border searchBorder;
+        readonly DispatcherTimer debounce;
+        readonly string commandName;
+        readonly bool debounceSearch;
+        string lastRecorded = "";
+        Popup historyPopup;
+
+        // hooks the host (CustomGUIs) sets
+        public Func<List<Dictionary<string, object>>, bool> DeleteHandler;
+        public Action AdvancedEditHandler;
+        public Action<string> ExportHandler;          // csv text
+        public Func<int> PendingEditsCount = () => 0;
+        public Action EditUnavailableHandler;
+        public Action<string> InfoHandler;
+        /// <summary>Raised when the user accepted (Enter, double click, Space-next). In modeless use this runs the command's action.</summary>
+        public event Action Accepted;
+        public event Action Cancelled;
+        /// <summary>Raised after a paste or an advanced edit changed cells (the modeless host applies them to Revit now).</summary>
+        public event Action EditsCommitted;
+
+        public bool Modeless;
+        public bool WasAccepted { get; private set; }
+        public GridControl Grid { get { return grid; } }
+        public GridSession Session { get { return session; } }
+        public TextBox SearchBox { get { return search; } }
+        public IntPtr Handle { get { return new WindowInteropHelper(this).Handle; } }
+
+        // screen cycling (Alt+S)
+        int screenState;
+        Rect originalBounds;
+
+        public GridWindow(GridSession session, GridTheme theme, string commandName, string search0 = "")
+        {
+            this.session = session; this.theme = theme; this.commandName = commandName;
+            debounceSearch = session.TotalCount > 200;
+
+            WindowStyle = WindowStyle.None;
+            ResizeMode = ResizeMode.CanResize;
+            ShowInTaskbar = true;
+            Background = theme.Surface;
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            SnapsToDevicePixels = true;
+            UseLayoutRounding = true;
+            MinWidth = 420; MinHeight = 260;
+            WindowChrome.SetWindowChrome(this, new WindowChrome
+            {
+                CaptionHeight = 36, ResizeBorderThickness = new Thickness(6), GlassFrameThickness = new Thickness(0),
+                CornerRadius = new CornerRadius(0), UseAeroCaptionButtons = false
+            });
+
+            grid = new GridControl(session, theme);
+
+            status = new TextBlock { Foreground = theme.TextDim, FontFamily = new FontFamily("Segoe UI"), FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
+            close = new TextBlock { Text = "✕", Foreground = theme.TextDim, FontFamily = new FontFamily("Segoe UI Symbol"), FontSize = 13, Padding = new Thickness(14, 0, 14, 0), VerticalAlignment = VerticalAlignment.Stretch, Cursor = Cursors.Hand };
+            var closeHost = new Border { Background = Brushes.Transparent, Child = new Grid { Children = { close } } };
+            close.VerticalAlignment = VerticalAlignment.Center;
+            WindowChrome.SetIsHitTestVisibleInChrome(closeHost, true);
+            closeHost.MouseEnter += (s, e) => { closeHost.Background = theme.Header; close.Foreground = theme.Danger; };
+            closeHost.MouseLeave += (s, e) => { closeHost.Background = Brushes.Transparent; close.Foreground = theme.TextDim; };
+            closeHost.MouseLeftButtonUp += (s, e) => Close();
+            var caption = new DockPanel { Height = 36, LastChildFill = true };
+            DockPanel.SetDock(closeHost, Dock.Right);
+            caption.Children.Add(closeHost);
+            caption.Children.Add(status);
+
+            search = new TextBox
+            {
+                Background = Brushes.Transparent, Foreground = theme.Text, CaretBrush = theme.Primary, BorderThickness = new Thickness(0),
+                FontFamily = new FontFamily("Segoe UI"), FontSize = 14, VerticalContentAlignment = VerticalAlignment.Center,
+                Padding = new Thickness(0, 6, 0, 6), SelectionBrush = theme.Primary, Text = search0 ?? ""
+            };
+            placeholder = new TextBlock { Text = "search", Foreground = theme.TextFaint, FontFamily = new FontFamily("Segoe UI"), FontSize = 14, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 0) };
+            historyButton = new TextBlock { Text = "▾", Foreground = theme.TextDim, FontSize = 14, Padding = new Thickness(10, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand, ToolTip = "Search history (F4)" };
+            historyButton.MouseLeftButtonUp += (s, e) => ShowHistory();
+            var searchInner = new Grid();
+            searchInner.Children.Add(placeholder);
+            searchInner.Children.Add(search);
+            var searchDock = new DockPanel();
+            if (!string.IsNullOrWhiteSpace(commandName)) { DockPanel.SetDock(historyButton, Dock.Right); searchDock.Children.Add(historyButton); }
+            searchDock.Children.Add(searchInner);
+            searchBorder = new Border
+            {
+                Background = theme.Header, BorderBrush = theme.Outline, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(12, 0, 8, 0), Margin = new Thickness(12, 0, 12, 8), Child = searchDock
+            };
+
+            hint = new TextBlock { Foreground = theme.TextFaint, FontFamily = new FontFamily("Segoe UI"), FontSize = 11.5, Margin = new Thickness(16, 5, 16, 6), TextTrimming = TextTrimming.CharacterEllipsis };
+
+            var root = new Grid();
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            System.Windows.Controls.Grid.SetRow(caption, 0); System.Windows.Controls.Grid.SetRow(searchBorder, 1); System.Windows.Controls.Grid.SetRow(grid, 2); System.Windows.Controls.Grid.SetRow(hint, 3);
+            root.Children.Add(caption); root.Children.Add(searchBorder); root.Children.Add(grid); root.Children.Add(hint);
+            WindowChrome.SetIsHitTestVisibleInChrome(searchBorder, true);
+            Content = new Border { BorderBrush = theme.Outline, BorderThickness = new Thickness(1), Background = theme.Surface, Child = root };
+
+            debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
+            debounce.Tick += (s, e) => { debounce.Stop(); ApplySearch(); };
+            search.TextChanged += (s, e) =>
+            {
+                placeholder.Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+                session.SearchInput = search.Text;   // the keys rules see the box as typed, not as last applied
+                if (debounceSearch) { debounce.Stop(); debounce.Start(); } else ApplySearch();
+            };
+            search.LostFocus += (s, e) => RecordHistory();
+            session.Changed += RefreshStatus;
+            grid.RowActivated += (r, c) => Accept();
+            PreviewKeyDown += OnPreviewKeyDown;
+            SourceInitialized += (s, e) => { RoundCorners(); };
+            Loaded += (s, e) =>
+            {
+                FocusSearch(); RefreshStatus();
+                if (session.TotalCount > 2000) Dispatcher.BeginInvoke(new Action(session.PrewarmIndex), DispatcherPriority.ApplicationIdle);
+            };
+            Closed += (s, e) => { debounce.Stop(); RecordHistory(); };
+            placeholder.Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            RefreshStatus();
+        }
+
+        // ------------------------------------------------------------------ search
+
+        void ApplySearch()
+        {
+            session.SetSearch(search.Text);   // column widths stay as they are: the user may have resized them
+            grid.InvalidateVisual();
+        }
+
+        /// <summary>Apply pending debounced search text now (tests, accept).</summary>
+        public void FlushSearch() { if (debounce.IsEnabled) { debounce.Stop(); ApplySearch(); } }
+
+        void RecordHistory()
+        {
+            string t = (search.Text ?? "").Trim();
+            if (!string.IsNullOrWhiteSpace(commandName) && t.Length > 0 && t != lastRecorded)
+            {
+                CustomGUIs.SearchQueryHistory.RecordQuery(commandName, t);
+                lastRecorded = t;
+            }
+        }
+
+        public void FocusSearch() { Activate(); search.Focus(); Keyboard.Focus(search); }
+        public void FocusGrid() { grid.Focus(); Keyboard.Focus(grid); }
+
+        void ShowHistory()
+        {
+            if (string.IsNullOrWhiteSpace(commandName)) return;
+            var history = CustomGUIs.SearchQueryHistory.GetQueryHistory(commandName);
+            if (history.Count == 0) return;
+            history.Reverse();
+            var list = new ListBox
+            {
+                Background = theme.Header, Foreground = theme.Text, BorderThickness = new Thickness(0), FontFamily = new FontFamily("Segoe UI"), FontSize = 13,
+                MaxHeight = 280, Width = Math.Max(240, searchBorder.ActualWidth - 4), ItemsSource = history, Padding = new Thickness(4)
+            };
+            list.ItemContainerStyle = ThemedItemStyle();
+            list.FocusVisualStyle = null;
+            historyPopup = new Popup
+            {
+                PlacementTarget = searchBorder, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, PopupAnimation = PopupAnimation.None,
+                Child = new Border { Background = theme.Header, BorderBrush = theme.Outline, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Child = list, Margin = new Thickness(0, 4, 0, 8) }
+            };
+            Action<string> pick = q =>
+            {
+                historyPopup.IsOpen = false;
+                search.Text = q; search.CaretIndex = q.Length; FocusSearch();
+            };
+            list.PreviewMouseLeftButtonUp += (s, e) => { if (list.SelectedItem != null) pick((string)list.SelectedItem); };
+            list.KeyDown += (s, e) =>
+            {
+                if (e.Key == Key.Enter && list.SelectedItem != null) { pick((string)list.SelectedItem); e.Handled = true; }
+                else if (e.Key == Key.Escape) { historyPopup.IsOpen = false; FocusSearch(); e.Handled = true; }
+            };
+            list.SelectedIndex = 0;
+            historyPopup.IsOpen = true;
+            list.Focus();
+            var first = list.ItemContainerGenerator.ContainerFromIndex(0) as ListBoxItem;
+            if (first != null) first.Focus();
+        }
+
+        /// <summary>List items without the stock blue selection: rounded, theme colours.</summary>
+        Style ThemedItemStyle()
+        {
+            var tpl = new ControlTemplate(typeof(ListBoxItem));
+            var border = new FrameworkElementFactory(typeof(Border)) { Name = "bd" };
+            border.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
+            border.SetValue(Border.PaddingProperty, new Thickness(8, 5, 8, 5));
+            border.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+            var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
+            border.AppendChild(presenter);
+            tpl.VisualTree = border;
+            var selected = new Trigger { Property = ListBoxItem.IsSelectedProperty, Value = true };
+            selected.Setters.Add(new Setter(Border.BackgroundProperty, theme.Selection, "bd"));
+            tpl.Triggers.Add(selected);
+            var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+            hover.Setters.Add(new Setter(Border.BackgroundProperty, theme.SurfaceAlt, "bd"));
+            tpl.Triggers.Add(hover);
+            var style = new Style(typeof(ListBoxItem));
+            style.Setters.Add(new Setter(Control.TemplateProperty, tpl));
+            style.Setters.Add(new Setter(Control.ForegroundProperty, theme.Text));
+            style.Setters.Add(new Setter(FrameworkElement.FocusVisualStyleProperty, null));
+            return style;
+        }
+
+        // ------------------------------------------------------------------ status
+
+        public void RefreshStatus()
+        {
+            int selected = session.EditMode ? session.SelectedCellRowCount : session.SelectedRowCount;
+            int pending = PendingEditsCount();
+            string edit = session.EditMode ? " [EDIT MODE]" : "";
+            string pend = pending > 0 ? " (" + pending + " pending edits)" : "";
+            Title = "Selected: " + selected + ", Filtered: " + session.RowCount + ", Total: " + session.TotalCount + edit + pend;
+            status.Text = (string.IsNullOrWhiteSpace(commandName) ? "" : commandName + "   ") + "Selected " + selected + "   Filtered " + session.RowCount + "   Total " + session.TotalCount
+                + (session.EditMode ? "   EDIT MODE" : "") + (pending > 0 ? "   " + pending + " pending" : "");
+            status.Foreground = session.EditMode ? theme.Editable : theme.TextDim;
+            hint.Text = session.EditMode
+                ? "Arrows move   Shift+arrows select   F2 edit selected cells   Ctrl+V paste   Shift+Space row   Ctrl+Space column   Esc leave edit mode"
+                : "Enter select   Space next   F2 edit   Ctrl+E export   Ctrl+/- zoom   Tab search   Alt+S screens   Esc cancel";
+        }
+
+        // ------------------------------------------------------------------ keys
+
+        static GridKey Map(Key k)
+        {
+            switch (k)
+            {
+                case Key.Up: return GridKey.Up; case Key.Down: return GridKey.Down; case Key.Left: return GridKey.Left; case Key.Right: return GridKey.Right;
+                case Key.PageUp: return GridKey.PageUp; case Key.PageDown: return GridKey.PageDown; case Key.Home: return GridKey.Home; case Key.End: return GridKey.End;
+                case Key.Space: return GridKey.Space; case Key.Enter: return GridKey.Enter; case Key.Escape: return GridKey.Escape;
+                case Key.Tab: return GridKey.Tab; case Key.Delete: return GridKey.Delete;
+                case Key.F2: return GridKey.F2; case Key.F4: return GridKey.F4; case Key.F5: return GridKey.F5;
+                case Key.A: return GridKey.A; case Key.C: return GridKey.C; case Key.D: return GridKey.D; case Key.E: return GridKey.E;
+                case Key.S: return GridKey.S; case Key.V: return GridKey.V;
+                case Key.OemPlus: case Key.Add: return GridKey.Plus;
+                case Key.OemMinus: case Key.Subtract: return GridKey.Minus;
+            }
+            return GridKey.Other;
+        }
+
+        void OnPreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            try { HandlePreviewKeyDown(e); }
+            catch (Exception ex)
+            {
+                // never let a handler exception reach Revit's UI thread
+                Log.Info("DataGrid", "key handling failed: " + ex);
+                e.Handled = true;
+            }
+        }
+
+        void HandlePreviewKeyDown(KeyEventArgs e)
+        {
+            if (historyPopup != null && historyPopup.IsOpen) return;
+            Key k = e.Key == Key.System ? e.SystemKey : e.Key;
+            var focus = search.IsKeyboardFocusWithin ? GridFocus.Search : GridFocus.Grid;
+            var res = session.HandleKey(Map(k), GridControl.ToMods(Keyboard.Modifiers), focus, DeleteHandler != null);
+            if (!res.Handled) return;
+            e.Handled = true;
+            Execute(res);
+        }
+
+        /// <summary>Carry out what the session asked for. Public so tests can drive the same path as the keyboard.</summary>
+        public void Execute(GridKeyResult res)
+        {
+            switch (res.Command)
+            {
+                case GridCommand.Accept: Accept(); break;
+                case GridCommand.Cancel: RequestCancel(); break;
+                case GridCommand.EditModeChanged: grid.InvalidateVisual(); RefreshStatus(); break;
+                case GridCommand.EditUnavailable:
+                    if (EditUnavailableHandler != null) EditUnavailableHandler();
+                    break;
+                case GridCommand.AdvancedEdit:
+                    if (AdvancedEditHandler != null) AdvancedEditHandler();
+                    grid.InvalidateVisual(); RefreshStatus();
+                    RaiseEditsCommitted();
+                    break;
+                case GridCommand.Paste: Paste(); RaiseEditsCommitted(); break;
+                case GridCommand.Copy:
+                    { string t = session.SelectionAsText(); if (t.Length > 0) { try { Clipboard.SetText(t); } catch { } } }
+                    break;
+                case GridCommand.Delete: DeleteSelected(); break;
+                case GridCommand.Export: if (ExportHandler != null) ExportHandler(session.ToCsv()); break;
+                case GridCommand.FontLarger: grid.ZoomBy(1); break;
+                case GridCommand.FontSmaller: grid.ZoomBy(-1); break;
+                case GridCommand.CycleScreens: CycleScreens(); break;
+                case GridCommand.FocusSearch: FocusSearch(); break;
+                case GridCommand.FocusGrid: FocusGrid(); break;
+                case GridCommand.ShowHistory: ShowHistory(); break;
+                case GridCommand.ScrollX: grid.ScrollBy(res.ScrollDx, 0); break;
+            }
+        }
+
+        void RaiseEditsCommitted()
+        {
+            var h = EditsCommitted;
+            if (h != null && session.ModifiedCount > 0) h();
+        }
+
+        void Paste()
+        {
+            string text = null;
+            try { text = Clipboard.ContainsText() ? Clipboard.GetText() : null; } catch { }
+            if (text == null) { if (InfoHandler != null) InfoHandler("Clipboard does not contain text data."); return; }
+            var r = session.Paste(text);
+            if (r.Error != null && InfoHandler != null) InfoHandler(r.Error);
+            grid.InvalidateVisual(); RefreshStatus();
+        }
+
+        void DeleteSelected()
+        {
+            var victims = session.DeleteCandidates();
+            if (victims.Count == 0 || DeleteHandler == null) return;
+            if (DeleteHandler(victims)) session.RemoveEntries(victims);
+        }
+
+        public void Accept()
+        {
+            FlushSearch();
+            WasAccepted = true;
+            var h = Accepted; if (h != null) h();
+            if (!Modeless) Close();
+        }
+
+        public void RequestCancel()
+        {
+            session.MarkCancelled();
+            var h = Cancelled; if (h != null) h();
+            Close();
+        }
+
+        // ------------------------------------------------------------------ placement
+
+        static class Dwm
+        {
+            [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+        }
+
+        void RoundCorners()
+        {
+            try { int pref = 2; Dwm.DwmSetWindowAttribute(Handle, 33, ref pref, 4); } catch { }
+        }
+
+        /// <summary>Size to the content (columns and rows) and centre on the given work area (device pixels), or span all of it.</summary>
+        public void PlaceOn(System.Drawing.Rectangle workArea, bool span)
+        {
+            var dpi = VisualTreeHelper.GetDpi(this);
+            double sx = dpi.DpiScaleX, sy = dpi.DpiScaleY;
+            double waW = workArea.Width / sx, waH = workArea.Height / sy, waL = workArea.Left / sx, waT = workArea.Top / sy;
+            double chromeH = 36 + 8 + 38 + 28 + 4;
+            double w = span ? waW : Math.Min(waW - 40, Math.Max(MinWidth, grid.ContentWidth + 12));
+            double h = Math.Min(waH - 40, Math.Max(MinHeight, chromeH + grid.HeaderHeight + Math.Max(3, session.RowCount) * grid.RowHeight + 12));
+            Width = w; Height = h;
+            Left = span ? waL : waL + (waW - w) / 2;
+            Top = waT + (waH - h) / 2;
+            originalBounds = new Rect(Left, Top, Width, Height);
+            screenState = span ? System.Windows.Forms.Screen.AllScreens.Length : 0;
+        }
+
+        void CycleScreens()
+        {
+            var screens = System.Windows.Forms.Screen.AllScreens.OrderBy(s => s.Bounds.X).ToArray();
+            var dpi = VisualTreeHelper.GetDpi(this);
+            double sx = dpi.DpiScaleX, sy = dpi.DpiScaleY;
+            WindowState = WindowState.Normal;
+            var center = new System.Drawing.Point((int)((Left + Width / 2) * sx), (int)((Top + Height / 2) * sy));
+            var current = System.Windows.Forms.Screen.FromPoint(center);
+            Action<System.Drawing.Rectangle> set = r => { Left = r.Left / sx; Top = r.Top / sy; Width = r.Width / sx; Height = Math.Min(Height, r.Height / sy); };
+            if (screens.Length <= 1)
+            {
+                if (screenState == 0) { WindowState = WindowState.Maximized; screenState = 1; }
+                else { Left = originalBounds.Left; Top = originalBounds.Top; Width = originalBounds.Width; Height = originalBounds.Height; screenState = 0; }
+                return;
+            }
+            if (screenState == 0 || screenState >= screens.Length)
+            {
+                if (screenState >= screens.Length) { Left = originalBounds.Left; Top = originalBounds.Top; Width = originalBounds.Width; Height = originalBounds.Height; screenState = 0; return; }
+                int ci = Array.FindIndex(screens, s => s.DeviceName == current.DeviceName);
+                var right = screens[(ci + 1) % screens.Length];
+                set(System.Drawing.Rectangle.Union(current.WorkingArea, right.WorkingArea));
+                screenState = 1;
+            }
+            else
+            {
+                screenState++;
+                var include = screens.Take(screenState).ToArray();
+                var u = include[0].WorkingArea; foreach (var s in include) u = System.Drawing.Rectangle.Union(u, s.WorkingArea);
+                set(u);
+            }
+            Activate();
+        }
+    }
+}

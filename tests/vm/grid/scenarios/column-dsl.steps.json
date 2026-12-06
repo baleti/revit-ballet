@@ -1,0 +1,7 @@
+[
+ {"waitwin":60000, "name":"open", "expect":"Filtered: 100, Total: 100"},
+ {"keys":"$area:>100", "name":"comparison on a column", "sleepafter":500, "expect":"Filtered: 33, Total: 100"},
+ {"keys":"^a{BACKSPACE}$mark $name doors", "name":"visibility plus filter", "sleepafter":500, "expect":"Filtered: 25, Total: 100"},
+ {"keys":"{ENTER}", "name":"accept"},
+ {"wait":1500}
+]

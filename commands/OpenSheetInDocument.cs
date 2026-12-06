@@ -111,26 +111,16 @@ public class OpenSheetInDocument : IExternalCommand
             : new List<int>();
 
         CustomGUIs.SetCurrentUIDocument(uidoc);
-        List<Dictionary<string, object>> selectedRows =
-            CustomGUIs.DataGrid(gridData, columns, false, initialSelectionIndices);
-
-        bool editsWereApplied = false;
-        if (CustomGUIs.HasPendingEdits() && !CustomGUIs.WasCancelled())
-        {
-            CustomGUIs.ApplyCellEditsToEntities();
-            editsWereApplied = true;
-            ViewDataCache.InvalidateDocument(doc, "sheets");
-        }
-
-        if (!editsWereApplied)
-        {
-            List<ViewSheet> selectedSheets = CustomGUIs.ExtractOriginalObjects<ViewSheet>(selectedRows);
-            if (selectedSheets != null && selectedSheets.Any())
+        // Modeless where available: the grid stays open, Enter opens the selected sheets, edits apply as they are made.
+        CustomGUIs.DataGridNavigator(gridData, columns, initialSelectionIndices,
+            selectedRows =>
             {
-                foreach (ViewSheet sheet in selectedSheets)
-                    uidoc.RequestViewChange(sheet);
-            }
-        }
+                List<ViewSheet> selectedSheets = CustomGUIs.ExtractOriginalObjects<ViewSheet>(selectedRows);
+                if (selectedSheets != null)
+                    foreach (ViewSheet sheet in selectedSheets)
+                        uidoc.RequestViewChange(sheet);
+            },
+            onEditsApplied: () => ViewDataCache.InvalidateDocument(doc, "sheets"));
 
         return Result.Succeeded;
     }
