@@ -71,7 +71,7 @@ namespace RevitBallet.Commands.GridUi
             // Runs from window events and a timer on Revit's UI thread: nothing may escape, an unhandled exception there is a fatal Revit error.
             try
             {
-            if (frame == null) return;
+            if (frame == null || closingDown) return;      // after Closing the ring must never be shown again (that threw and took Revit down)
             bool focused = IsForeground() || IsActive;
             int total = framePending ? 3 : focused ? 2 : 1;
             if (WindowState != WindowState.Normal || !IsLoaded) total = 1;
@@ -96,7 +96,7 @@ namespace RevitBallet.Commands.GridUi
             catch (Exception ex) { Log.Info("DataGrid", "UpdateFrame failed: " + ex.GetType().Name + ": " + ex.Message); }
         }
 
-        Window ring; Border ringBorder; int ringThickness;
+        Window ring; Border ringBorder; int ringThickness; bool closingDown;
 
         void EnsureRing()
         {
@@ -117,7 +117,6 @@ namespace RevitBallet.Commands.GridUi
             LocationChanged += (s, e) => PlaceRing();
             SizeChanged += (s, e) => PlaceRing();
             StateChanged += (s, e) => UpdateFrame();
-            Closing += (s, e) => CloseRing();
         }
 
         void CloseRing()
@@ -379,6 +378,7 @@ namespace RevitBallet.Commands.GridUi
             };
             SourceInitialized += (s, e) => { RoundCorners(); };
             Activated += (s, e) => UpdateFrame();
+            Closing += (s, e) => { closingDown = true; CloseRing(); };
             Loaded += (s, e) => StartFocusPoll();
             Deactivated += (s, e) => UpdateFrame();
             Loaded += (s, e) =>
