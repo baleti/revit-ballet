@@ -95,7 +95,7 @@ namespace RevitBallet.Commands.GridUi
                 grid.ContextMenu = new ContextMenu { Items = { item } };
             };
 
-            status = new TextBlock { Foreground = theme.TextDim, FontFamily = new FontFamily("Segoe UI"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+            status = new TextBlock { Foreground = theme.TextDim, FontFamily = new FontFamily("Segoe UI"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 0), TextTrimming = TextTrimming.CharacterEllipsis };
             close = new TextBlock { Text = "✕", Foreground = theme.TextDim, FontFamily = new FontFamily("Segoe UI Symbol"), FontSize = 13, Padding = new Thickness(12, 0, 8, 0), VerticalAlignment = VerticalAlignment.Stretch, Cursor = Cursors.Hand };
             var closeHost = new Border { Background = Brushes.Transparent, Child = new Grid { Children = { close } } };
             close.VerticalAlignment = VerticalAlignment.Center;
@@ -106,10 +106,10 @@ namespace RevitBallet.Commands.GridUi
             search = new TextBox
             {
                 Background = Brushes.Transparent, Foreground = theme.Text, CaretBrush = theme.Primary, BorderThickness = new Thickness(0),
-                FontFamily = new FontFamily("Segoe UI"), FontSize = 12, VerticalContentAlignment = VerticalAlignment.Center,
-                Padding = new Thickness(0, 5, 0, 5), SelectionBrush = theme.Primary, Text = search0 ?? ""
+                FontFamily = new FontFamily("Segoe UI"), FontSize = 11, VerticalContentAlignment = VerticalAlignment.Center,
+                Padding = new Thickness(0), SelectionBrush = theme.Primary, Text = search0 ?? ""
             };
-            placeholder = new TextBlock { Text = "search", Foreground = theme.TextFaint, FontFamily = new FontFamily("Segoe UI"), FontSize = 12, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 0) };
+            placeholder = new TextBlock { Text = "search", Foreground = theme.TextFaint, FontFamily = new FontFamily("Segoe UI"), FontSize = 11, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 0) };
             historyButton = new TextBlock { Text = "▾", Foreground = theme.TextDim, FontSize = 14, Padding = new Thickness(10, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand, ToolTip = "Search history (F4)" };
             historyButton.MouseLeftButtonUp += (s, e) => ShowHistory();
             var searchInner = new Grid();
@@ -121,11 +121,11 @@ namespace RevitBallet.Commands.GridUi
             searchBorder = new Border
             {
                 Background = Brushes.Transparent, BorderBrush = theme.Outline, BorderThickness = new Thickness(0, 0, 0, 1),
-                Padding = new Thickness(12, 0, 0, 0), Margin = new Thickness(0, 6, 0, 0), Child = searchDock
+                Padding = new Thickness(12, 0, 0, 0), Height = grid.RowHeight + 1, Child = searchDock
             };
 
             // bottom line: command name and the counts, nothing else
-            statusBar = new Border { Background = Brushes.Transparent, BorderBrush = theme.Outline, BorderThickness = new Thickness(0, 1, 0, 0), Height = 24, Child = status };
+            statusBar = new Border { Background = Brushes.Transparent, BorderBrush = theme.Outline, BorderThickness = new Thickness(0, 1, 0, 0), Height = grid.RowHeight + 1, Child = status };
             statusBar.MouseLeftButtonDown += (s2, e2) => { if (e2.ButtonState == MouseButtonState.Pressed) { try { DragMove(); } catch { } } };
 
             var root = new Grid();
@@ -312,7 +312,7 @@ namespace RevitBallet.Commands.GridUi
             bool waiting = ApplyOnDemand && pending > 0;
             if (waiting)
             {
-                status.Text = "\u25CF " + pending + " pending edit" + (pending == 1 ? "" : "s") + " - not in Revit yet.   Ctrl+Space applies   Enter applies and closes   Esc discards";
+                status.Text = "\u25CF " + pending + " pending edit" + (pending == 1 ? "" : "s") + " - not in Revit yet.   Ctrl+Space applies and selects   Enter applies, selects, closes   Esc discards";
                 status.Foreground = theme.Primary;
                 status.FontWeight = FontWeights.SemiBold;
             }
@@ -370,7 +370,13 @@ namespace RevitBallet.Commands.GridUi
             {
                 e.Handled = true;
                 if ((modsNow & ModifierKeys.Alt) != 0) { var cols = session.HandleKey(GridKey.Space, GridControl.ToMods(ModifierKeys.Control), focus, false); if (cols.Handled) Execute(cols); }
-                else if (PendingEditsCount() > 0) { var h = ApplyRequested; if (h != null) h(); }
+                else
+                {
+                    // Ctrl+Space: pending edits go to the model first, then the highlighted rows become Revit's selection; the grid stays open
+                    if (PendingEditsCount() > 0) { var h = ApplyRequested; if (h != null) h(); }
+                    var rows = session.SelectedEntries();
+                    if (SelectInRevit != null && rows.Count > 0) SelectInRevit(rows);
+                }
                 return;
             }
             var res = target.HandleKey(Map(k), GridControl.ToMods(Keyboard.Modifiers), focus, DeleteHandler != null);
@@ -482,7 +488,7 @@ namespace RevitBallet.Commands.GridUi
             var dpi = VisualTreeHelper.GetDpi(this);
             double sx = dpi.DpiScaleX, sy = dpi.DpiScaleY;
             double waW = workArea.Width / sx, waH = workArea.Height / sy, waL = workArea.Left / sx, waT = workArea.Top / sy;
-            double chromeH = 36 + 8 + 38 + 28 + 4;
+            double chromeH = 2 * (grid.RowHeight + 1) + 8;
             double w = span ? waW : Math.Min(waW - 40, Math.Max(MinWidth, grid.ContentWidth + 12));
             double h = Math.Min(waH - 40, Math.Max(MinHeight, chromeH + grid.HeaderHeight + Math.Max(3, session.RowCount) * grid.RowHeight + 12));
             Width = w; Height = h;

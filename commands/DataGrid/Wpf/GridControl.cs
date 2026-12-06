@@ -66,7 +66,7 @@ namespace RevitBallet.Commands.GridUi
             fontSize = Math.Max(MinFont, Math.Min(MaxFont, size));
             charW = font.AdvanceEm * fontSize;
             rowH = Math.Round(fontSize * 1.6);
-            headH = Math.Round(fontSize * 1.8);
+            headH = rowH;
             if (colW != null) { FitAllColumns(); ClampScroll(); }
             InvalidateVisual();
         }
