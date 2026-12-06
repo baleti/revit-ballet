@@ -140,6 +140,7 @@ namespace RevitBallet.Commands.GridUi
             {
                 // read the keys from Windows itself, not from WPF's input manager, which can miss Win under a WinForms loop or over RDP
                 bool mod = KeyDown(0x5B) || KeyDown(0x5C) || KeyDown(0x12) || KeyDown(0x10);
+                if (e2.ClickCount == 1) Log.Info("DataGrid", "mouse down: lwin=" + KeyDown(0x5B) + " rwin=" + KeyDown(0x5C) + " alt=" + KeyDown(0x12) + " shift=" + KeyDown(0x10) + " wpf=" + Keyboard.Modifiers);
                 if (!mod || e2.ButtonState != MouseButtonState.Pressed) return;
                 e2.Handled = true;
                 try { DragMove(); }
