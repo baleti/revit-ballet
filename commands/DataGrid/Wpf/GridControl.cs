@@ -255,8 +255,8 @@ namespace RevitBallet.Commands.GridUi
                 if ((r & 1) == 1) dc.DrawRectangle(theme.SurfaceAlt, null, new Rect(0, y, W, rowH));
                 if (!edit && session.IsRowSelected(r))
                 {
-                    dc.DrawRoundedRectangle(theme.Selection, null, new Rect(4, y + 1, Math.Max(0, W - 8), rowH - 2), 6, 6);
-                    dc.DrawRoundedRectangle(theme.Primary, null, new Rect(4, y + 5, 3, rowH - 10), 1.5, 1.5);
+                    dc.DrawRectangle(theme.Selection, null, new Rect(0, y, W, rowH));
+                    dc.DrawRectangle(theme.Primary, null, new Rect(0, y, 3, rowH));
                 }
                 for (int i = 0; i < disp.Count; i++)
                 {
