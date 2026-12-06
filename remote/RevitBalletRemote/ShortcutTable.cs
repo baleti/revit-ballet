@@ -15,7 +15,7 @@ namespace RevitBalletRemote
     }
 
     /// <summary>
-    /// The key sequences of the KeyboardShortcuts file the installer used to write into Revit, now carried out by the launcher instead (the file ships inside
+    /// The key sequences of Revit Ballet's own commands (KeyboardShortcuts-custom.xml + the add-in manifest), carried out by the launcher (the file ships inside
     /// the program, so there is one source). Only plain letter/digit/bracket sequences are used: entries with Ctrl/Alt, Fn keys or the backtick are left to
     /// Revit or to the pickers.
     /// </summary>
@@ -29,15 +29,33 @@ namespace RevitBalletRemote
         public static ShortcutTable LoadEmbedded()
         {
             var t = new ShortcutTable();
-            using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("KeyboardShortcuts.xml"))
-            {
-                if (s == null) return t;
-                using (var r = new StreamReader(s)) t.Parse(r.ReadToEnd());
-            }
+            string shortcuts = Resource("KeyboardShortcuts.xml"), manifest = Resource("revit-ballet.addin");
+            if (shortcuts != null && manifest != null) t.Parse(shortcuts, manifest);
             return t;
         }
 
-        public void Parse(string xml)
+        private static string Resource(string name)
+        {
+            using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
+            {
+                if (s == null) return null;
+                using (var r = new StreamReader(s)) return r.ReadToEnd();
+            }
+        }
+
+        /// <summary>The manifest says which add-in id is which command class; the shortcut file says which keys go with which id.</summary>
+        public void Parse(string xml, string addinManifest)
+        {
+            var classOf = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var a in XDocument.Parse(addinManifest).Descendants("AddIn"))
+            {
+                string id = (string)a.Element("AddInId"), cls = (string)a.Element("FullClassName");
+                if (id != null && cls != null) classOf[id.Trim()] = cls.Substring(cls.LastIndexOf('.') + 1);
+            }
+            Parse(xml, classOf);
+        }
+
+        private void Parse(string xml, Dictionary<string, string> classOf)
         {
             // the file is a list of ShortcutItem lines without a root element (the installer merges it into Revit's own file)
             int decl = xml.IndexOf("?>", StringComparison.Ordinal);
@@ -47,10 +65,12 @@ namespace RevitBalletRemote
             {
                 string id = (string)item.Attribute("CommandId"), name = (string)item.Attribute("CommandName"), keys = (string)item.Attribute("Shortcuts");
                 if (keys == null) continue;
-                string command; bool revit;
-                if (id != null && id.StartsWith("ID_", StringComparison.Ordinal)) { command = id; revit = true; }
-                else if (name != null && name.Contains(":")) { command = name.Substring(name.LastIndexOf(':') + 1).Trim(); revit = false; }
-                else continue;                                      // an add-in id we cannot name: Revit keeps handling that one
+                // Only Revit Ballet's own commands: a shortcut for one of Revit's built-in commands is the user's own business and stays with Revit.
+                string command; bool revit = false;
+                if (name != null && name.Contains(":")) command = name.Substring(name.LastIndexOf(':') + 1).Trim();   // External Tools:<class>
+                else if (id != null && classOf.TryGetValue(id, out command)) { }
+                else continue;
+                if (command == "InvokeAddinCommand" || command == "InvokeRevitCommand") continue;                      // the pickers have their own keys
                 foreach (var alt in keys.Split('#'))
                 {
                     var seq = alt.Trim().ToUpperInvariant();

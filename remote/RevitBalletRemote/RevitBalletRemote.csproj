@@ -24,6 +24,7 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="..\..\installer\KeyboardShortcuts\KeyboardShortcuts-custom.xml" LogicalName="KeyboardShortcuts.xml" />
+    <EmbeddedResource Include="..\..\installer\revit-ballet.addin" LogicalName="revit-ballet.addin" />
     <Reference Include="UIAutomationClient" />
     <Reference Include="UIAutomationTypes" />
   </ItemGroup>

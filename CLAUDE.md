@@ -287,6 +287,8 @@ Both `CommandName` (`"External &#xA;Tools:<ClassName>"`) and `Paths` (`"Add-Ins&
 
 `CommandId` GUIDs must be **lowercase**. Each `CommandId` must appear **once** — duplicates cause a Revit import error.
 
+`KeyboardShortcuts-custom.xml` holds **only Revit Ballet's own commands**. Shortcuts for Revit's built-in commands are each user's own business (keep them in your own exported XML) and are not shipped. The Windows launcher (`remote/RevitBalletRemote`) also carries out the plain letter/digit sequences of these entries while Revit is in front (it maps the `CommandId` through `revit-ballet.addin`), so they run the hot-reloaded code and need no Revit shortcut; sequences containing Ctrl/Alt/Fn or the backtick stay with Revit.
+
 Never edit Revit's `KeyboardShortcuts.xml` directly — Revit rewrites it on startup. Always update `KeyboardShortcuts-custom.xml` and run the installer.
 
 ## Command Metadata
