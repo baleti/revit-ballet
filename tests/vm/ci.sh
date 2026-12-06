@@ -24,7 +24,11 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
 _cid=${CI_CID:-}; _mem=${CI_MEM:-}; _smp=${CI_SMP:-}   # variables given on the command line beat ci.env (several VMs side by side need their own CID)
-CI_ENVF=${CI_ENV:-$HERE/ci.env}; [ -f "$CI_ENVF" ] && . "$CI_ENVF"
+CI_ENVF=${CI_ENV:-$HERE/ci.env}
+if [ -f "$CI_ENVF" ]; then
+  # shellcheck source=/dev/null
+  . "$CI_ENVF"
+fi
 [ -n "$_cid" ] && CI_CID=$_cid; [ -n "$_mem" ] && CI_MEM=$_mem; [ -n "$_smp" ] && CI_SMP=$_smp
 CI_VM_DIR=${CI_VM_DIR:-/srv/vm/win}
 CI_BASELINE=${CI_BASELINE:-baseline-before-revit-ballet.qcow2}

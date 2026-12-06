@@ -39,7 +39,7 @@ report "$(g 'powershell -NoProfile -ExecutionPolicy Bypass -File C:/ci/remote-in
 
 step "the program, started the way the Run key starts it, in the interactive session"
 g 'powershell -NoProfile -ExecutionPolicy Bypass -File C:/ci/remote-picker-start.ps1' >/dev/null
-out=""; for i in $(seq 1 60); do sleep 2
+out=""; for _ in $(seq 1 60); do sleep 2
   out=$(g "Get-Content C:/ci/remote-picker.txt -ErrorAction SilentlyContinue" 2>/dev/null)
   grep -q "^DONE" <<<"$out" && break; grep -q "^FAIL" <<<"$out" && break
 done
