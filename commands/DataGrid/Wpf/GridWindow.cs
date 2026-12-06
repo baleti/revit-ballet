@@ -90,7 +90,7 @@ namespace RevitBallet.Commands.GridUi
             {
                 var rows = session.SelectedEntries();
                 if (SelectInRevit == null || rows == null || rows.Count == 0) { e.Handled = true; return; }
-                var item = new MenuItem { Header = "Select in Revit (" + rows.Count + ")" };
+                var item = new MenuItem { Header = "Select in Revit" };
                 item.Click += (s2, e2) => SelectInRevit(session.SelectedEntries());
                 grid.ContextMenu = new ContextMenu { Items = { item } };
             };
