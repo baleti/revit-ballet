@@ -135,6 +135,13 @@ namespace RevitBallet.Commands.GridUi
             session.Changed += RefreshStatus;
             grid.RowActivated += (r, c) => Accept();
             PreviewKeyDown += OnPreviewKeyDown;
+            // The window has no frame: Win (the "mod" key) or Alt held + left button drag anywhere moves it, as in a Linux window manager.
+            PreviewMouseLeftButtonDown += (s2, e2) =>
+            {
+                if ((Keyboard.Modifiers & (ModifierKeys.Windows | ModifierKeys.Alt)) == 0 || e2.ButtonState != MouseButtonState.Pressed) return;
+                e2.Handled = true;
+                try { DragMove(); } catch { }
+            };
             SourceInitialized += (s, e) => { RoundCorners(); };
             Loaded += (s, e) =>
             {
