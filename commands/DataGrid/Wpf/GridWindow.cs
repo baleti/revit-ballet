@@ -138,9 +138,12 @@ namespace RevitBallet.Commands.GridUi
             // The window has no frame: Win (the "mod" key), Alt or Shift held + left button drag anywhere moves it, as in a Linux window manager.
             PreviewMouseLeftButtonDown += (s2, e2) =>
             {
-                if ((Keyboard.Modifiers & (ModifierKeys.Windows | ModifierKeys.Alt | ModifierKeys.Shift)) == 0 || e2.ButtonState != MouseButtonState.Pressed) return;
+                // read the keys from Windows itself, not from WPF's input manager, which can miss Win under a WinForms loop or over RDP
+                bool mod = KeyDown(0x5B) || KeyDown(0x5C) || KeyDown(0x12) || KeyDown(0x10);
+                if (!mod || e2.ButtonState != MouseButtonState.Pressed) return;
                 e2.Handled = true;
-                try { DragMove(); } catch { }
+                try { DragMove(); }
+                catch (Exception ex) { Log.Info("DataGrid", "drag failed: " + ex.Message); }
             };
             SourceInitialized += (s, e) => { RoundCorners(); };
             Loaded += (s, e) =>
@@ -409,6 +412,9 @@ namespace RevitBallet.Commands.GridUi
         }
 
         // ------------------------------------------------------------------ placement
+
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vKey);
+        static bool KeyDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
 
         static class Dwm
         {

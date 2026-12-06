@@ -6,7 +6,7 @@ namespace RevitBallet.Commands
 {
     internal static class Log
     {
-        public static void Info(string area, string message) { System.Diagnostics.Debug.WriteLine("[" + area + "] " + message); }
+        public static void Info(string area, string message) { RevitBalletRemote.LauncherLog.Write("[" + area + "] " + message); }
     }
 
     internal static class PathHelper
