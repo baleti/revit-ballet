@@ -13,7 +13,7 @@ Settings are read on every call from an environment variable or a one-word file 
 | setting | file / environment variable | values | default |
 |---|---|---|---|
 | UI | `datagrid-ui` / `REVIT_BALLET_DATAGRID_UI` | `wpf`, `legacy` | `wpf` |
-| theme | `datagrid-theme` / `REVIT_BALLET_DATAGRID_THEME` | `dark`, `light`, `auto` (Windows apps theme) | `dark` |
+| theme | `datagrid-theme` / `REVIT_BALLET_DATAGRID_THEME` | `revit` (follow Revit light or dark), `dark`, `light`, `auto` (Windows apps theme) | `revit` |
 | modeless | `datagrid-modeless` / `REVIT_BALLET_DATAGRID_MODELESS` | `true`, `false` | `true` (only used by commands that opted in, see below) |
 
 If the WPF grid cannot even be created (font, window handle), `DataGrid()` logs the reason to `runtime\addin.log` and falls back to the

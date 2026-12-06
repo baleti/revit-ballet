@@ -45,6 +45,7 @@ namespace RevitBallet.Commands.Agent
             core.AgentInfo = new JObject { ["build"] = build, ["loadedFrom"] = loadedFrom };
             RevitDialogs.Attach(app);
             RevitProgress.Attach(app, () => core.RunningJobCancelRequested);
+            try { RevitBallet.Commands.GridUi.GridPrewarm.Start(); } catch { }
             core.Start();
             AgentLog.Write($"[AGENT] runtime {build} started (loaded from {loadedFrom})");
         }

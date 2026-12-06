@@ -109,7 +109,7 @@ public partial class CustomGUIs
     private static GridWindow NewGridWindow(GridSession session, string commandName, bool spanAllScreens,
         Func<List<Dictionary<string, object>>, bool> onDeleteEntries, RevitEditHost host = null)
     {
-        var win = new GridWindow(session, GridTheme.For(DataGridSetting("datagrid-theme", "dark")), commandName);
+        var win = new GridWindow(session, GridTheme.For(DataGridSetting("datagrid-theme", "revit")), commandName);
         win.PendingEditsCount = () => _pendingCellEdits.Count;
         win.DeleteHandler = onDeleteEntries;
         win.AdvancedEditHandler = () => WpfAdvancedEdit(win);

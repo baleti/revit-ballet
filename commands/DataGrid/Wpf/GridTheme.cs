@@ -32,15 +32,34 @@ namespace RevitBallet.Commands.GridUi
         public static readonly GridTheme Dark = Make("#201a17", "#261f1b", "#2c2420", "#ece0da", "#d6c3b7", "#8f8077", "#ffb77f", "#4a3526", "#5a3f2a", "#51443b", "#a5d6a7", "#ffb4ab");
         public static readonly GridTheme Light = Make("#fffbff", "#f7f0ed", "#efe7e2", "#201a17", "#51443b", "#8f8077", "#8f4c00", "#ffdcc2", "#ffc89a", "#d6c3b7", "#1b6d2f", "#ba1a1a");
 
-        /// <summary>The theme named by the setting: dark, light or auto (Windows apps theme).</summary>
+        // Revit's own colours. Light: sampled from a Revit 2022 window (white canvas, #eeeeee panels, #cccccc borders, blue accent).
+        // Dark: Revit 2024.1+ dark theme, approximated (cool grey-blue surfaces, same accent family); there is no API to read Revit's brushes.
+        public static readonly GridTheme RevitLight = Make("#ffffff", "#f6f6f6", "#eeeeee", "#1e1e1e", "#4a4a4a", "#8a8a8a", "#2b7bb3", "#d6e9f8", "#b9d7ee", "#cccccc", "#1b6d2f", "#c42b1c");
+        public static readonly GridTheme RevitDark = Make("#2b2f36", "#30343c", "#383d47", "#e6e8eb", "#b8bec7", "#7d8590", "#66b6ff", "#3d5368", "#486785", "#454b56", "#8fd49a", "#ff8a80");
+
+        /// <summary>The theme named by the setting: revit (default: follow Revit's light or dark theme), dark, light, or auto (Windows apps theme).</summary>
         public static GridTheme For(string setting)
         {
             switch ((setting ?? "").Trim().ToLowerInvariant())
             {
                 case "light": return Light;
+                case "dark": return Dark;
                 case "auto": return WindowsUsesLightApps() ? Light : Dark;
-                default: return Dark;
+                default: return RevitUsesDarkTheme() ? RevitDark : RevitLight;
             }
+        }
+
+        /// <summary>Revit 2024.1+ has a light and a dark UI theme (UIThemeManager.CurrentTheme); earlier versions are always light. Read by reflection so one build serves every year.</summary>
+        static bool RevitUsesDarkTheme()
+        {
+            try
+            {
+                var t = AppDomain.CurrentDomain.GetAssemblies().Select(a => { try { return a.GetType("Autodesk.Revit.UI.UIThemeManager"); } catch { return null; } }).FirstOrDefault(x => x != null);
+                var prop = t == null ? null : t.GetProperty("CurrentTheme", BindingFlags.Public | BindingFlags.Static);
+                var v = prop == null ? null : prop.GetValue(null, null);
+                return v != null && v.ToString().IndexOf("dark", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+            catch { return false; }
         }
 
         static bool WindowsUsesLightApps()

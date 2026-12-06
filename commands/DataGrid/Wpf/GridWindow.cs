@@ -24,7 +24,7 @@ namespace RevitBallet.Commands.GridUi
         readonly GridTheme theme;
         readonly GridControl grid;
         readonly TextBox search;
-        readonly TextBlock status, hint, placeholder, close, historyButton;
+        readonly TextBlock status, placeholder, close, historyButton;
         readonly Border searchBorder;
         readonly DispatcherTimer debounce;
         readonly string commandName;
@@ -71,25 +71,20 @@ namespace RevitBallet.Commands.GridUi
             MinWidth = 420; MinHeight = 260;
             WindowChrome.SetWindowChrome(this, new WindowChrome
             {
-                CaptionHeight = 36, ResizeBorderThickness = new Thickness(6), GlassFrameThickness = new Thickness(0),
+                CaptionHeight = 6, ResizeBorderThickness = new Thickness(6), GlassFrameThickness = new Thickness(0),
                 CornerRadius = new CornerRadius(0), UseAeroCaptionButtons = false
             });
 
             grid = new GridControl(session, theme);
 
-            status = new TextBlock { Foreground = theme.TextDim, FontFamily = new FontFamily("Segoe UI"), FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
-            close = new TextBlock { Text = "✕", Foreground = theme.TextDim, FontFamily = new FontFamily("Segoe UI Symbol"), FontSize = 13, Padding = new Thickness(14, 0, 14, 0), VerticalAlignment = VerticalAlignment.Stretch, Cursor = Cursors.Hand };
+            status = new TextBlock { Foreground = theme.TextDim, FontFamily = new FontFamily("Segoe UI"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+            close = new TextBlock { Text = "✕", Foreground = theme.TextDim, FontFamily = new FontFamily("Segoe UI Symbol"), FontSize = 13, Padding = new Thickness(12, 0, 8, 0), VerticalAlignment = VerticalAlignment.Stretch, Cursor = Cursors.Hand };
             var closeHost = new Border { Background = Brushes.Transparent, Child = new Grid { Children = { close } } };
             close.VerticalAlignment = VerticalAlignment.Center;
             WindowChrome.SetIsHitTestVisibleInChrome(closeHost, true);
             closeHost.MouseEnter += (s, e) => { closeHost.Background = theme.Header; close.Foreground = theme.Danger; };
             closeHost.MouseLeave += (s, e) => { closeHost.Background = Brushes.Transparent; close.Foreground = theme.TextDim; };
             closeHost.MouseLeftButtonUp += (s, e) => Close();
-            var caption = new DockPanel { Height = 36, LastChildFill = true };
-            DockPanel.SetDock(closeHost, Dock.Right);
-            caption.Children.Add(closeHost);
-            caption.Children.Add(status);
-
             search = new TextBox
             {
                 Background = Brushes.Transparent, Foreground = theme.Text, CaretBrush = theme.Primary, BorderThickness = new Thickness(0),
@@ -103,23 +98,26 @@ namespace RevitBallet.Commands.GridUi
             searchInner.Children.Add(placeholder);
             searchInner.Children.Add(search);
             var searchDock = new DockPanel();
+            DockPanel.SetDock(closeHost, Dock.Right); searchDock.Children.Add(closeHost);
             if (!string.IsNullOrWhiteSpace(commandName)) { DockPanel.SetDock(historyButton, Dock.Right); searchDock.Children.Add(historyButton); }
             searchDock.Children.Add(searchInner);
+            // flat like the launcher: no rounded box, only a hairline under the input
             searchBorder = new Border
             {
-                Background = theme.Header, BorderBrush = theme.Outline, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(12, 0, 8, 0), Margin = new Thickness(12, 0, 12, 8), Child = searchDock
+                Background = Brushes.Transparent, BorderBrush = theme.Outline, BorderThickness = new Thickness(0, 0, 0, 1),
+                Padding = new Thickness(12, 0, 0, 0), Margin = new Thickness(0, 6, 0, 0), Child = searchDock
             };
 
-            hint = new TextBlock { Foreground = theme.TextFaint, FontFamily = new FontFamily("Segoe UI"), FontSize = 11.5, Margin = new Thickness(16, 5, 16, 6), TextTrimming = TextTrimming.CharacterEllipsis };
+            // bottom line: command name and the counts, nothing else
+            var statusBar = new Border { Background = Brushes.Transparent, BorderBrush = theme.Outline, BorderThickness = new Thickness(0, 1, 0, 0), Height = 24, Child = status };
+            statusBar.MouseLeftButtonDown += (s2, e2) => { if (e2.ButtonState == MouseButtonState.Pressed) { try { DragMove(); } catch { } } };
 
             var root = new Grid();
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            System.Windows.Controls.Grid.SetRow(caption, 0); System.Windows.Controls.Grid.SetRow(searchBorder, 1); System.Windows.Controls.Grid.SetRow(grid, 2); System.Windows.Controls.Grid.SetRow(hint, 3);
-            root.Children.Add(caption); root.Children.Add(searchBorder); root.Children.Add(grid); root.Children.Add(hint);
+            System.Windows.Controls.Grid.SetRow(searchBorder, 0); System.Windows.Controls.Grid.SetRow(grid, 1); System.Windows.Controls.Grid.SetRow(statusBar, 2);
+            root.Children.Add(searchBorder); root.Children.Add(grid); root.Children.Add(statusBar);
             WindowChrome.SetIsHitTestVisibleInChrome(searchBorder, true);
             Content = new Border { BorderBrush = theme.Outline, BorderThickness = new Thickness(1), Background = theme.Surface, Child = root };
 
@@ -242,9 +240,6 @@ namespace RevitBallet.Commands.GridUi
             status.Text = (string.IsNullOrWhiteSpace(commandName) ? "" : commandName + "   ") + "Selected " + selected + "   Filtered " + session.RowCount + "   Total " + session.TotalCount
                 + (session.EditMode ? "   EDIT MODE" : "") + (pending > 0 ? "   " + pending + " pending" : "");
             status.Foreground = session.EditMode ? theme.Editable : theme.TextDim;
-            hint.Text = session.EditMode
-                ? "Arrows move   Shift+arrows select   F2 edit selected cells   Ctrl+V paste   Shift+Space row   Ctrl+Space column   Esc leave edit mode"
-                : "Enter select   Space next   F2 edit   Ctrl+E export   Ctrl+/- zoom   Tab search   Alt+S screens   Esc cancel";
         }
 
         // ------------------------------------------------------------------ keys
