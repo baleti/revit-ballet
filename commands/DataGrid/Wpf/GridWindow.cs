@@ -26,7 +26,7 @@ namespace RevitBallet.Commands.GridUi
         readonly TextBox search;
         readonly TextBlock status, placeholder, close, historyButton;
         readonly Border searchBorder;
-        Border statusBar, frame;
+        Border statusBar, frame; TextBlock updateBadge; DispatcherTimer liveTimer; bool stale;
         Popup acPopup; ListBox acList; int acStart; bool acSetting;
         readonly System.Windows.Controls.Grid body;       // holds the grid, and a second one when a side pane is added
         GridSession side; GridControl sideGrid; bool sideActive; string sideTitle = "";
@@ -45,6 +45,28 @@ namespace RevitBallet.Commands.GridUi
         public Action<string> InfoHandler;
         /// <summary>Raised when the user accepted (Enter, double click, Space-next). In modeless use this runs the command's action.</summary>
         public event Action Accepted;
+        /// <summary>F5 / click on the badge / the live timer: the host reloads the rows from the model. Null = this grid cannot reload.</summary>
+        public event Action RefreshRequested;
+        /// <summary>True when the list should follow the model by itself (setting), else only the badge appears.</summary>
+        public Func<bool> LiveUpdate;
+        public bool Refreshable { get { return RefreshRequested != null; } }
+
+        /// <summary>The model changed under the list (UI thread).</summary>
+        public void MarkStale()
+        {
+            if (!Refreshable) return;
+            if (LiveUpdate != null && LiveUpdate())
+            {
+                if (liveTimer == null) { liveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) }; liveTimer.Tick += (s, e) => { liveTimer.Stop(); RequestRefresh(); }; }
+                liveTimer.Stop(); liveTimer.Start();
+                return;
+            }
+            stale = true; updateBadge.Visibility = Visibility.Visible;
+        }
+
+        public void ClearStale() { stale = false; if (updateBadge != null) updateBadge.Visibility = Visibility.Collapsed; }
+
+        void RequestRefresh() { var h = RefreshRequested; if (h != null) h(); }
         /// <summary>Right-click menu action: select the highlighted rows' elements in Revit (null = no menu). The grid never syncs selection by itself.</summary>
         public Action<List<Dictionary<string, object>>> SelectInRevit;
         public event Action Cancelled;
@@ -52,8 +74,8 @@ namespace RevitBallet.Commands.GridUi
         public event Action EditsCommitted;
 
         public bool Modeless;
-        /// <summary>Modeless grids that apply edits on request: typed, pasted and advanced edits stay pending (shown on the bottom line) until Ctrl+Space
-        /// applies them and keeps the window open; Enter applies them and closes; Esc drops them. Ctrl+Space then no longer means "select column" (Ctrl+Alt+Space does).</summary>
+        /// <summary>Modeless grids that apply edits on request: typed, pasted and advanced edits stay pending (shown on the bottom line) until Ctrl+S
+        /// applies them and keeps the window open; Enter applies them and closes; Esc drops them. In edit mode Ctrl+Space selects the column, as in Excel.</summary>
         public bool ApplyOnDemand;
         /// <summary>Raised when Ctrl+Space asks for the pending edits to be applied to the model (the host runs it in a valid API context).</summary>
         public event Action ApplyRequested;
@@ -123,7 +145,7 @@ namespace RevitBallet.Commands.GridUi
                 if (edit)
                 {
                     add("Select row", "Shift+Space", () => { session.SelectRowsOfCells(); grid.InvalidateVisual(); RefreshStatus(); });
-                    add("Select column", ApplyOnDemand ? "Ctrl+Alt+Space" : "Ctrl+Space", () => { session.SelectColumnsOfCells(); grid.InvalidateVisual(); RefreshStatus(); });
+                    add("Select column", "Ctrl+Space", () => { session.SelectColumnsOfCells(); grid.InvalidateVisual(); RefreshStatus(); });
                 }
                 add("Select all", "Ctrl+A", () => { session.SelectAll(); grid.InvalidateVisual(); RefreshStatus(); });
                 if (colKey != null)
@@ -143,14 +165,14 @@ namespace RevitBallet.Commands.GridUi
                 if (SelectInRevit != null && anyRows)
                 {
                     sep();
-                    add("Select in Revit", ApplyOnDemand ? "Ctrl+Space" : "", () => SelectInRevit(session.SelectedEntries()));
+                    add("Select in Revit", ApplyOnDemand ? (session.EditMode ? "Ctrl+S" : "Ctrl+Space") : "", () => SelectInRevit(session.SelectedEntries()));
                 }
                 while (menu.Items.Count > 0 && menu.Items[menu.Items.Count - 1] is Separator) menu.Items.RemoveAt(menu.Items.Count - 1);
                 if (menu.Items.Count == 0) { e.Handled = true; return; }
                 grid.ContextMenu = menu;
             };
 
-            status = new TextBlock { Foreground = theme.TextDim, FontFamily = new FontFamily("Segoe UI"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+            status = new TextBlock { Foreground = theme.TextDim, FontFamily = new FontFamily("Segoe UI"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 12, 0), TextTrimming = TextTrimming.CharacterEllipsis };
             close = new TextBlock { Text = "✕", Foreground = theme.TextDim, FontFamily = new FontFamily("Segoe UI Symbol"), FontSize = 13, Padding = new Thickness(12, 0, 8, 0), VerticalAlignment = VerticalAlignment.Stretch, Cursor = Cursors.Hand };
             var closeHost = new Border { Background = Brushes.Transparent, Child = new Grid { Children = { close } } };
             close.VerticalAlignment = VerticalAlignment.Center;
@@ -176,11 +198,17 @@ namespace RevitBallet.Commands.GridUi
             searchBorder = new Border
             {
                 Background = Brushes.Transparent, BorderBrush = theme.Outline, BorderThickness = new Thickness(0, 0, 0, 1),
-                Padding = new Thickness(12, 0, 0, 0), Height = grid.RowHeight + 1, Child = searchDock
+                Padding = new Thickness(4, 0, 0, 0), Height = grid.RowHeight + 1, Child = searchDock
             };
 
             // bottom line: command name and the counts, nothing else
-            statusBar = new Border { Background = Brushes.Transparent, BorderBrush = theme.Outline, BorderThickness = new Thickness(0, 1, 0, 0), Height = grid.RowHeight + 1, Child = status };
+            statusBar = new Border { Background = Brushes.Transparent, BorderBrush = theme.Outline, BorderThickness = new Thickness(0, 1, 0, 0), Height = grid.RowHeight + 1 };
+            updateBadge = new TextBlock { Text = "\u25CF update available (F5)", Foreground = theme.Primary, FontFamily = new FontFamily("Segoe UI"), FontSize = 11, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 0), Visibility = Visibility.Collapsed, Cursor = Cursors.Hand, ToolTip = "The model changed. Click or press F5 to refresh the list." };
+            updateBadge.MouseLeftButtonUp += (s0, e0) => RequestRefresh();
+            var statusDock = new DockPanel();
+            DockPanel.SetDock(updateBadge, Dock.Right);
+            statusDock.Children.Add(updateBadge); statusDock.Children.Add(status);
+            statusBar.Child = statusDock;
             statusBar.MouseLeftButtonDown += (s2, e2) => { if (e2.ButtonState == MouseButtonState.Pressed) { try { DragMove(); } catch { } } };
 
             var root = new Grid();
@@ -481,7 +509,7 @@ namespace RevitBallet.Commands.GridUi
             bool waiting = ApplyOnDemand && pending > 0;
             if (waiting)
             {
-                status.Text = "\u25CF " + pending + " pending edit" + (pending == 1 ? "" : "s") + " - not in Revit yet.   Ctrl+Space applies and selects   Enter applies, selects, closes   Esc discards";
+                status.Text = "\u25CF " + pending + " pending edit" + (pending == 1 ? "" : "s") + " - not in Revit yet.   Ctrl+S applies and selects   Enter applies, selects, closes   Esc discards";
                 status.Foreground = theme.Primary;
                 status.FontWeight = FontWeights.SemiBold;
             }
@@ -525,6 +553,7 @@ namespace RevitBallet.Commands.GridUi
             if (historyPopup != null && historyPopup.IsOpen) return;
             Key k = e.Key == Key.System ? e.SystemKey : e.Key;
             var focus = search.IsKeyboardFocusWithin ? GridFocus.Search : GridFocus.Grid;
+            if (k == Key.F5 && Refreshable && Keyboard.Modifiers == ModifierKeys.None) { e.Handled = true; RequestRefresh(); return; }
             if (focus == GridFocus.Search && HandleCompletionKey(k, e)) return;
             if (side != null && k == Key.Tab && Keyboard.Modifiers == ModifierKeys.None)
             {
@@ -536,17 +565,22 @@ namespace RevitBallet.Commands.GridUi
             }
             var target = sideActive && focus == GridFocus.Grid ? side : session;
             var modsNow = Keyboard.Modifiers;
-            if (ApplyOnDemand && k == Key.Space && (modsNow & ModifierKeys.Control) != 0 && (modsNow & ModifierKeys.Shift) == 0)
+            bool ctrlNow = (modsNow & ModifierKeys.Control) != 0, shiftNow = (modsNow & ModifierKeys.Shift) != 0, altNow = (modsNow & ModifierKeys.Alt) != 0;
+            // In edit mode Ctrl+Space is Excel's "select the whole column" (the session handles it); Ctrl+Alt+Space does the same where it is needed elsewhere.
+            if (ApplyOnDemand && k == Key.Space && ctrlNow && altNow && !shiftNow)
             {
                 e.Handled = true;
-                if ((modsNow & ModifierKeys.Alt) != 0) { var cols = session.HandleKey(GridKey.Space, GridControl.ToMods(ModifierKeys.Control), focus, false); if (cols.Handled) Execute(cols); }
-                else
-                {
-                    // Ctrl+Space: pending edits go to the model first, then the highlighted rows become Revit's selection; the grid stays open
-                    if (PendingEditsCount() > 0) { var h = ApplyRequested; if (h != null) h(); }
-                    var rows = session.SelectedEntries();
-                    if (SelectInRevit != null && rows.Count > 0) SelectInRevit(rows);
-                }
+                var cols = session.HandleKey(GridKey.Space, GridControl.ToMods(ModifierKeys.Control), focus, false); if (cols.Handled) Execute(cols);
+                return;
+            }
+            // Ctrl+S in edit mode (Excel's save) and Ctrl+Space outside it: pending edits go to the model first, then the highlighted rows become Revit's selection; the grid stays open
+            bool applyKey = ApplyOnDemand && !shiftNow && !altNow && ctrlNow && ((k == Key.S && session.EditMode) || (k == Key.Space && !session.EditMode));
+            if (applyKey)
+            {
+                e.Handled = true;
+                if (PendingEditsCount() > 0) { var h = ApplyRequested; if (h != null) h(); }
+                var rows = session.SelectedEntries();
+                if (SelectInRevit != null && rows.Count > 0) SelectInRevit(rows);
                 return;
             }
             var res = target.HandleKey(Map(k), GridControl.ToMods(Keyboard.Modifiers), focus, DeleteHandler != null);

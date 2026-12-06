@@ -34,6 +34,7 @@ namespace RevitBalletRemote
             icon.Text = "Revit Ballet - remote commands";
             var menu = new ContextMenuStrip();
             menu.Items.Add("Open command picker", null, (s, e) => TogglePicker(true));
+            menu.Items.Add("Settings...", null, (s, e) => { using (var f = new SettingsForm()) f.ShowDialog(); });
             menu.Items.Add("Edit remote.json", null, (s, e) => EditConfig());
             menu.Items.Add("Show recent messages (log)", null, (s, e) => { try { Process.Start(new ProcessStartInfo("notepad.exe", "\"" + LauncherLog.PathOf + "\"") { UseShellExecute = true }); } catch (Exception) { } });
             menu.Items.Add("Quit", null, (s, e) => Exit());

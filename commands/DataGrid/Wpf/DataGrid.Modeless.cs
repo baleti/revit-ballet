@@ -38,6 +38,7 @@ public sealed class ModelessGrid
         Window.Grid.FitAllColumns();
         Window.Grid.InvalidateVisual();
         Window.RefreshStatus();
+        Window.ClearStale();
     }
 }
 
@@ -79,7 +80,8 @@ public partial class CustomGUIs
         Action onEditsApplied = null,
         bool applyOnDemand = false,
         bool refreshIfOpen = false,
-        Action<List<Dictionary<string, object>>> onSelectInRevit = null)
+        Action<List<Dictionary<string, object>>> onSelectInRevit = null,
+        bool reloadOnModelChange = false)
     {
         if (entries == null || propertyNames == null || propertyNames.Count == 0) return null;
         if (string.IsNullOrWhiteSpace(commandName)) commandName = InferCommandNameFromCallStack();
@@ -87,7 +89,7 @@ public partial class CustomGUIs
         if (!string.IsNullOrWhiteSpace(commandName) && _openModeless.TryGetValue(commandName, out existing) && existing.IsOpen)
         {
             if (refreshIfOpen && !HasPendingEdits()) existing.Refresh(entries);
-            existing.Activate();
+            if (!_quietRefresh) existing.Activate();
             return existing;
         }
 
@@ -108,6 +110,7 @@ public partial class CustomGUIs
         var grid = new ModelessGrid { Window = win, Session = session, UIDocument = uidoc, CommandName = commandName, IsOpen = true };
         if (!string.IsNullOrWhiteSpace(commandName)) _openModeless[commandName] = grid;
         HookDocumentClosing(dispatcher);
+        if (reloadOnModelChange) HookDocumentChanged((uidoc as Autodesk.Revit.UI.UIDocument)?.Application);
 
         win.Accepted += () =>
         {
@@ -130,6 +133,12 @@ public partial class CustomGUIs
             host.EditModeChanged(false);
             grid.RaiseClosed();
         };
+        if (reloadOnModelChange && !string.IsNullOrWhiteSpace(commandName))
+        {
+            // the list follows the model: a change shows the badge (or refreshes at once when the setting says so), F5 re-runs the command
+            win.LiveUpdate = () => string.Equals(DataGridSetting("datagrid-live-update", "false"), "true", StringComparison.OrdinalIgnoreCase);
+            win.RefreshRequested += () => { if (!HasPendingEdits()) dispatcher.Post(app => RerunCommandQuietly(commandName, app)); };
+        }
         win.Show();
         win.FocusSearch();
         return grid;
@@ -159,7 +168,7 @@ public partial class CustomGUIs
         {
             try
             {
-                if (DataGridModeless(entries, propertyNames, commandName, activate, false, null, initialSelectionIndices, onEditsApplied) != null) return;
+                if (DataGridModeless(entries, propertyNames, commandName, activate, false, null, initialSelectionIndices, onEditsApplied, refreshIfOpen: true, reloadOnModelChange: true) != null) return;
             }
             catch (Exception ex) when (ex is Autodesk.Revit.Exceptions.InvalidOperationException)
             {
@@ -196,6 +205,49 @@ public partial class CustomGUIs
             };
         }
         catch (Exception ex) { Log.Info("DataGridModeless", "could not hook DocumentClosing: " + ex.Message); }
+    }
+
+    [ThreadStatic] private static bool _quietRefresh;
+    private static bool _changedHooked;
+
+    /// <summary>The model changed: every open grid that follows the model learns about it.</summary>
+    private static void HookDocumentChanged(Autodesk.Revit.UI.UIApplication uiapp)
+    {
+        if (_changedHooked || uiapp == null) return;
+        _changedHooked = true;
+        try
+        {
+            uiapp.Application.DocumentChanged += (s, e) =>
+            {
+                var doc = e.GetDocument();
+                foreach (var g in _openModeless.Values.ToList())
+                {
+                    if (!g.Window.Refreshable) continue;
+                    var d = (g.UIDocument as Autodesk.Revit.UI.UIDocument)?.Document;
+                    if (d != null && doc != null && !d.Equals(doc)) continue;
+                    g.Window.Dispatcher.BeginInvoke(new Action(() => g.Window.MarkStale()));
+                }
+            };
+        }
+        catch (Exception ex) { Log.Info("DataGridModeless", "could not hook DocumentChanged: " + ex.Message); }
+    }
+
+    /// <summary>Runs the command that opened a grid again (API context). The open window takes the new rows without grabbing focus.</summary>
+    private static void RerunCommandQuietly(string commandName, Autodesk.Revit.UI.UIApplication app)
+    {
+        var type = RevitBallet.Commands.Agent.CommandCatalog.Find(commandName);
+        if (type == null) return;
+        try
+        {
+            _quietRefresh = true;
+            var command = (Autodesk.Revit.UI.IExternalCommand)Activator.CreateInstance(type);
+            var data = (Autodesk.Revit.UI.ExternalCommandData)Activator.CreateInstance(typeof(Autodesk.Revit.UI.ExternalCommandData), true);
+            data.Application = app;
+            string message = "";
+            command.Execute(data, ref message, new Autodesk.Revit.DB.ElementSet());
+        }
+        catch (Exception ex) { ReportModelessError("refresh", ex); }
+        finally { _quietRefresh = false; }
     }
 
     private static void ApplyEditsLive(ModelessGrid g, ApiDispatcher dispatcher, Action onEditsApplied)
