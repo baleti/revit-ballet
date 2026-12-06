@@ -26,6 +26,7 @@ namespace RevitBallet.Commands.GridUi
         readonly TextBox search;
         readonly TextBlock status, placeholder, close, historyButton;
         readonly Border searchBorder;
+        bool framePending; Brush focusBrush;
         Border statusBar, frame; TextBlock updateBadge; DispatcherTimer liveTimer; bool stale;
         Popup acPopup; ListBox acList; int acStart; bool acSetting;
         readonly System.Windows.Controls.Grid body;       // holds the grid, and a second one when a side pane is added
@@ -62,6 +63,37 @@ namespace RevitBallet.Commands.GridUi
                 return;
             }
             stale = true; updateBadge.Visibility = Visibility.Visible;
+        }
+
+        /// <summary>Window border: thick accent while pending edits wait, a slightly thicker one in the system accent colour while the window has focus (as tiling window managers do), a hairline otherwise.</summary>
+        void UpdateFrame()
+        {
+            if (frame == null) return;
+            if (framePending) { frame.BorderBrush = theme.Primary; frame.BorderThickness = new Thickness(4); }
+            else if (IsActive) { frame.BorderBrush = FocusBrush(); frame.BorderThickness = new Thickness(3); }
+            else { frame.BorderBrush = theme.Outline; frame.BorderThickness = new Thickness(1); }
+        }
+
+        /// <summary>The Windows accent colour when it can be read, else the accent of the Revit theme.</summary>
+        Brush FocusBrush()
+        {
+            if (focusBrush != null) return focusBrush;
+            Brush b = null;
+            try
+            {
+                using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\DWM"))
+                {
+                    object v = key == null ? null : key.GetValue("AccentColor");
+                    if (v is int)
+                    {
+                        uint abgr = unchecked((uint)(int)v);          // 0xAABBGGRR
+                        var c = Color.FromRgb((byte)(abgr & 0xFF), (byte)((abgr >> 8) & 0xFF), (byte)((abgr >> 16) & 0xFF));
+                        b = new SolidColorBrush(c); b.Freeze();
+                    }
+                }
+            }
+            catch (Exception) { }
+            return focusBrush = b ?? theme.Primary;
         }
 
         public void ClearStale() { stale = false; if (updateBadge != null) updateBadge.Visibility = Visibility.Collapsed; }
@@ -249,6 +281,8 @@ namespace RevitBallet.Commands.GridUi
                 if (win) MaskWinRelease();
             };
             SourceInitialized += (s, e) => { RoundCorners(); };
+            Activated += (s, e) => UpdateFrame();
+            Deactivated += (s, e) => UpdateFrame();
             Loaded += (s, e) =>
             {
                 FocusSearch(); RefreshStatus();
@@ -380,6 +414,7 @@ namespace RevitBallet.Commands.GridUi
             bool ctrlSpace = k == Key.Space && mods == ModifierKeys.Control && !ApplyOnDemand;
             if (!tab && !ctrlSpace) return false;
             var res = ComputeCompletion();
+            Log.Info("DataGrid", "completion for '" + search.Text + "': stage=" + res.Stage + " items=" + res.Items.Count);
             if (res.Items.Count == 0) return false;               // Tab keeps its old job when there is nothing to complete
             e.Handled = true;
             if (res.Items.Count == 1) { Insert(res.Start, res.Items[0]); return true; }
@@ -515,7 +550,7 @@ namespace RevitBallet.Commands.GridUi
             }
             else status.FontWeight = FontWeights.Normal;
             // the whole window gets the accent frame, so a pending transaction shows from across the screen
-            if (frame != null) { frame.BorderBrush = waiting ? theme.Primary : theme.Outline; frame.BorderThickness = new Thickness(waiting ? 4 : 1); }
+            framePending = waiting; UpdateFrame();
         }
 
         // ------------------------------------------------------------------ keys
