@@ -81,9 +81,26 @@ namespace RevitBallet.Commands.GridUi
             frame.BorderThickness = new Thickness(t);
             if (d != 0)
             {
-                Left -= d; Top -= d; Width += 2 * d; Height += 2 * d;
+                GrowBy(d);
                 grown = t - 1; grownW = Width; grownH = Height;
             }
+        }
+
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+
+        /// <summary>Moves and resizes the window in ONE call (position and size together). Setting Left, Top, Width and Height one by one made four separate resizes and the window flickered.</summary>
+        void GrowBy(int dips)
+        {
+            var h = new WindowInteropHelper(this).Handle;
+            RECT r;
+            if (h == IntPtr.Zero || !GetWindowRect(h, out r)) { Left -= dips; Top -= dips; Width += 2 * dips; Height += 2 * dips; return; }
+            double scale = 1; var src = PresentationSource.FromVisual(this);
+            if (src != null && src.CompositionTarget != null) scale = src.CompositionTarget.TransformToDevice.M11;
+            int d = (int)Math.Round(dips * scale);
+            const uint NOZORDER = 0x4, NOACTIVATE = 0x10, NOSENDCHANGING = 0x400;
+            SetWindowPos(h, IntPtr.Zero, r.L - d, r.T - d, (r.R - r.L) + 2 * d, (r.B - r.T) + 2 * d, NOZORDER | NOACTIVATE | NOSENDCHANGING);
         }
 
         [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
