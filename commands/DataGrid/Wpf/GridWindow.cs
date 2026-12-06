@@ -71,9 +71,10 @@ namespace RevitBallet.Commands.GridUi
             if (frame == null) return;
             // Pending edits: a 3 px accent border; focused: 2 px in the accent colour; otherwise a 1 px hairline. The window grows outward by the
             // extra width while the border is thicker and shrinks back after, so the content never moves (the border sits outside the normal frame).
-            int t = framePending ? 3 : IsActive ? 2 : 1;
+            bool focused = IsForeground() || IsActive;
+            int t = framePending ? 3 : focused ? 2 : 1;
             if (WindowState != WindowState.Normal || !IsLoaded) t = 1;
-            frame.BorderBrush = framePending ? theme.Primary : IsActive ? FocusBrush() : theme.Outline;
+            frame.BorderBrush = framePending ? theme.Primary : focused ? FocusBrush() : theme.Outline;
             // Someone else (the placement code, the user resizing) changed the size since we grew: the current size is the base, nothing to undo.
             if (grown > 0 && (Width != grownW || Height != grownH)) grown = 0;
             int d = (t - 1) - grown;
@@ -83,6 +84,25 @@ namespace RevitBallet.Commands.GridUi
                 Left -= d; Top -= d; Width += 2 * d; Height += 2 * d;
                 grown = t - 1; grownW = Width; grownH = Height;
             }
+        }
+
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        DispatcherTimer focusPoll; bool lastFocused;
+
+        /// <summary>Whether Windows says this window is the foreground window. WPF's own Activated/IsActive did not follow focus reliably when the grid is shown from inside Revit.</summary>
+        bool IsForeground()
+        {
+            try { var h = new WindowInteropHelper(this).Handle; return h != IntPtr.Zero && GetForegroundWindow() == h; }
+            catch (Exception) { return false; }
+        }
+
+        void StartFocusPoll()
+        {
+            if (focusPoll != null) return;
+            focusPoll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+            focusPoll.Tick += (s, e) => { bool f = IsForeground(); if (f != lastFocused) { lastFocused = f; UpdateFrame(); } };
+            focusPoll.Start();
+            Closed += (s, e) => focusPoll.Stop();
         }
 
         /// <summary>The Windows accent colour when it can be read, else the accent of the Revit theme.</summary>
@@ -293,6 +313,7 @@ namespace RevitBallet.Commands.GridUi
             };
             SourceInitialized += (s, e) => { RoundCorners(); };
             Activated += (s, e) => UpdateFrame();
+            Loaded += (s, e) => StartFocusPoll();
             Deactivated += (s, e) => UpdateFrame();
             Loaded += (s, e) =>
             {
