@@ -21,7 +21,7 @@ namespace RevitBallet.Commands.GridUi
         readonly GridSession session;
         readonly GridTheme theme;
         readonly GridFont font = GridFont.Shared;
-        double fontSize = 12;
+        double fontSize = 11;
         double charW, rowH, headH, padX = 12;
         double scrollX, scrollY;
         double[] colW;
@@ -65,8 +65,8 @@ namespace RevitBallet.Commands.GridUi
         {
             fontSize = Math.Max(MinFont, Math.Min(MaxFont, size));
             charW = font.AdvanceEm * fontSize;
-            rowH = Math.Round(fontSize * 1.9);
-            headH = Math.Round(fontSize * 2.2);
+            rowH = Math.Round(fontSize * 1.6);
+            headH = Math.Round(fontSize * 1.8);
             if (colW != null) { FitAllColumns(); ClampScroll(); }
             InvalidateVisual();
         }
