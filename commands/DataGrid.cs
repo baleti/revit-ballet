@@ -982,6 +982,20 @@ public abstract class ListElementsBase : IExternalCommand
             // Set the current UIDocument for edit operations
             CustomGUIs.SetCurrentUIDocument(uiDoc);
 
+            // Modeless: the grid stays open next to Revit. F2 edits stay pending until Ctrl+Space (apply, stay open) or Enter (apply, select, close).
+            if (CustomGUIs.DataGridModelessEnabled())
+            {
+                try
+                {
+                    var uiApp = cData.Application;
+                    var grid = CustomGUIs.DataGridModeless(elementData, propertyNames, GetType().Name,
+                        rows => { var active = uiApp.ActiveUIDocument; if (active != null && rows.Count > 0) SelectChosenRows(active, rows); },
+                        closeOnActivate: true, applyOnDemand: true, refreshIfOpen: true);
+                    if (grid != null) return Result.Succeeded;
+                }
+                catch (Autodesk.Revit.Exceptions.InvalidOperationException) { /* no API context for the ExternalEvent: the blocking grid below */ }
+            }
+
             var chosenRows = CustomGUIs.DataGrid(elementData, propertyNames, SpanAllScreens);
 
             // Apply any pending edits to Revit elements
@@ -994,6 +1008,25 @@ public abstract class ListElementsBase : IExternalCommand
             if (chosenRows.Count == 0)
                 return Result.Cancelled;
 
+            SelectChosenRows(uiDoc, chosenRows);
+            return Result.Succeeded;
+        }
+        catch (InvalidOperationException ex)
+        {
+            message = ex.Message;
+            return Result.Failed;
+        }
+        catch (Exception ex)
+        {
+            message = $"Unexpected error: {ex.Message}";
+            return Result.Failed;
+        }
+    }
+
+
+    /// <summary>Selects the chosen grid rows in Revit: elements of this document, or references into links.</summary>
+    private static void SelectChosenRows(UIDocument uiDoc, List<Dictionary<string, object>> chosenRows)
+    {
             // Separate regular elements and linked elements
             var regularIds = new List<ElementId>();
             var linkedReferences = new List<Reference>();
@@ -1063,7 +1096,7 @@ public abstract class ListElementsBase : IExternalCommand
                     {
                         try
                         {
-                            Element elem = cData.Application.ActiveUIDocument.Document.GetElement(elemId);
+                            Element elem = uiDoc.Document.GetElement(elemId);
                             if (elem != null)
                             {
                                 Reference elemRef = new Reference(elem);
@@ -1089,21 +1122,7 @@ public abstract class ListElementsBase : IExternalCommand
                         "because Revit doesn't support mixing regular and linked selections.");
                 }
             }
-
-            return Result.Succeeded;
-        }
-        catch (InvalidOperationException ex)
-        {
-            message = ex.Message;
-            return Result.Failed;
-        }
-        catch (Exception ex)
-        {
-            message = $"Unexpected error: {ex.Message}";
-            return Result.Failed;
-        }
     }
-
 }
 
 [Transaction(TransactionMode.Manual)]

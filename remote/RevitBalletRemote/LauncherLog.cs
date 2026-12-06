@@ -9,6 +9,8 @@ namespace RevitBalletRemote
         private static readonly object sync = new object();
         private static string Path_ { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "revit-ballet", "launcher.log"); } }
 
+        public static string PathOf { get { return Path_; } }
+
         public static void Write(string message)
         {
             try

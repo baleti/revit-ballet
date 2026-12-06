@@ -35,6 +35,7 @@ namespace RevitBalletRemote
             var menu = new ContextMenuStrip();
             menu.Items.Add("Open command picker", null, (s, e) => TogglePicker(true));
             menu.Items.Add("Edit remote.json", null, (s, e) => EditConfig());
+            menu.Items.Add("Show recent messages (log)", null, (s, e) => { try { Process.Start(new ProcessStartInfo("notepad.exe", "\"" + LauncherLog.PathOf + "\"") { UseShellExecute = true }); } catch (Exception) { } });
             menu.Items.Add("Quit", null, (s, e) => Exit());
             icon.ContextMenuStrip = menu;
             icon.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) TogglePicker(true); };
@@ -306,6 +307,7 @@ namespace RevitBalletRemote
 
         private void Notify(string title, string text, ToolTipIcon kind)
         {
+            LauncherLog.Write("notice [" + kind + "] " + title + ": " + text);     // balloons vanish and Windows keeps no history: the log does
             icon.ShowBalloonTip(8000, title, string.IsNullOrEmpty(text) ? " " : text, kind);
         }
 

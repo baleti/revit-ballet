@@ -26,6 +26,7 @@ namespace RevitBallet.Commands.GridUi
         readonly TextBox search;
         readonly TextBlock status, placeholder, close, historyButton;
         readonly Border searchBorder;
+        Border statusBar, frame;
         readonly System.Windows.Controls.Grid body;       // holds the grid, and a second one when a side pane is added
         GridSession side; GridControl sideGrid; bool sideActive; string sideTitle = "";
         readonly DispatcherTimer debounce;
@@ -48,6 +49,11 @@ namespace RevitBallet.Commands.GridUi
         public event Action EditsCommitted;
 
         public bool Modeless;
+        /// <summary>Modeless grids that apply edits on request: typed, pasted and advanced edits stay pending (shown on the bottom line) until Ctrl+Space
+        /// applies them and keeps the window open; Enter applies them and closes; Esc drops them. Ctrl+Space then no longer means "select column" (Ctrl+Alt+Space does).</summary>
+        public bool ApplyOnDemand;
+        /// <summary>Raised when Ctrl+Space asks for the pending edits to be applied to the model (the host runs it in a valid API context).</summary>
+        public event Action ApplyRequested;
         public bool WasAccepted { get; private set; }
         public GridControl Grid { get { return grid; } }
         public GridSession Session { get { return session; } }
@@ -109,7 +115,7 @@ namespace RevitBallet.Commands.GridUi
             };
 
             // bottom line: command name and the counts, nothing else
-            var statusBar = new Border { Background = Brushes.Transparent, BorderBrush = theme.Outline, BorderThickness = new Thickness(0, 1, 0, 0), Height = 24, Child = status };
+            statusBar = new Border { Background = Brushes.Transparent, BorderBrush = theme.Outline, BorderThickness = new Thickness(0, 1, 0, 0), Height = 24, Child = status };
             statusBar.MouseLeftButtonDown += (s2, e2) => { if (e2.ButtonState == MouseButtonState.Pressed) { try { DragMove(); } catch { } } };
 
             var root = new Grid();
@@ -121,7 +127,8 @@ namespace RevitBallet.Commands.GridUi
             System.Windows.Controls.Grid.SetRow(searchBorder, 0); System.Windows.Controls.Grid.SetRow(body, 1); System.Windows.Controls.Grid.SetRow(statusBar, 2);
             root.Children.Add(searchBorder); root.Children.Add(body); root.Children.Add(statusBar);
             WindowChrome.SetIsHitTestVisibleInChrome(searchBorder, true);
-            Content = new Border { BorderBrush = theme.Outline, BorderThickness = new Thickness(1), Background = theme.Surface, Child = root };
+            frame = new Border { BorderBrush = theme.Outline, BorderThickness = new Thickness(1), Background = theme.Surface, Child = root };
+            Content = frame;
 
             debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
             debounce.Tick += (s, e) => { debounce.Stop(); ApplySearch(); };
@@ -140,7 +147,6 @@ namespace RevitBallet.Commands.GridUi
             {
                 // read the keys from Windows itself, not from WPF's input manager, which can miss Win under a WinForms loop or over RDP
                 bool mod = KeyDown(0x5B) || KeyDown(0x5C) || KeyDown(0x12) || KeyDown(0x10);
-                if (e2.ClickCount == 1) Log.Info("DataGrid", "mouse down: lwin=" + KeyDown(0x5B) + " rwin=" + KeyDown(0x5C) + " alt=" + KeyDown(0x12) + " shift=" + KeyDown(0x10) + " wpf=" + Keyboard.Modifiers);
                 if (!mod || e2.ButtonState != MouseButtonState.Pressed) return;
                 e2.Handled = true;
                 bool win = KeyDown(0x5B) || KeyDown(0x5C);
@@ -292,6 +298,17 @@ namespace RevitBallet.Commands.GridUi
                 + (side != null ? "   " + sideTitle + " " + side.SelectedRowCount + " of " + side.TotalCount : "")
                 + (session.EditMode ? "   EDIT MODE" : "") + (pending > 0 ? "   " + pending + " pending" : "");
             status.Foreground = session.EditMode ? theme.Editable : theme.TextDim;
+            // a pending transaction must be impossible to miss: accent line over the bottom bar, accent text, and what to press
+            bool waiting = ApplyOnDemand && pending > 0;
+            if (waiting)
+            {
+                status.Text = "\u25CF " + pending + " pending edit" + (pending == 1 ? "" : "s") + " - not in Revit yet.   Ctrl+Space applies   Enter applies and closes   Esc discards";
+                status.Foreground = theme.Primary;
+                status.FontWeight = FontWeights.SemiBold;
+            }
+            else status.FontWeight = FontWeights.Normal;
+            // the whole window gets the accent frame, so a pending transaction shows from across the screen
+            if (frame != null) { frame.BorderBrush = waiting ? theme.Primary : theme.Outline; frame.BorderThickness = new Thickness(waiting ? 4 : 1); }
         }
 
         // ------------------------------------------------------------------ keys
@@ -338,6 +355,14 @@ namespace RevitBallet.Commands.GridUi
                 e.Handled = true; return;
             }
             var target = sideActive && focus == GridFocus.Grid ? side : session;
+            var modsNow = Keyboard.Modifiers;
+            if (ApplyOnDemand && k == Key.Space && (modsNow & ModifierKeys.Control) != 0 && (modsNow & ModifierKeys.Shift) == 0)
+            {
+                e.Handled = true;
+                if ((modsNow & ModifierKeys.Alt) != 0) { var cols = session.HandleKey(GridKey.Space, GridControl.ToMods(ModifierKeys.Control), focus, false); if (cols.Handled) Execute(cols); }
+                else if (PendingEditsCount() > 0) { var h = ApplyRequested; if (h != null) h(); }
+                return;
+            }
             var res = target.HandleKey(Map(k), GridControl.ToMods(Keyboard.Modifiers), focus, DeleteHandler != null);
             if (!res.Handled) return;
             e.Handled = true;

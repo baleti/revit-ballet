@@ -76,13 +76,16 @@ public partial class CustomGUIs
         bool closeOnActivate = false,
         Func<List<Dictionary<string, object>>, bool> onDeleteEntries = null,
         List<int> initialSelectionIndices = null,
-        Action onEditsApplied = null)
+        Action onEditsApplied = null,
+        bool applyOnDemand = false,
+        bool refreshIfOpen = false)
     {
         if (entries == null || propertyNames == null || propertyNames.Count == 0) return null;
         if (string.IsNullOrWhiteSpace(commandName)) commandName = InferCommandNameFromCallStack();
         ModelessGrid existing;
         if (!string.IsNullOrWhiteSpace(commandName) && _openModeless.TryGetValue(commandName, out existing) && existing.IsOpen)
         {
+            if (refreshIfOpen && !HasPendingEdits()) existing.Refresh(entries);
             existing.Activate();
             return existing;
         }
@@ -99,6 +102,7 @@ public partial class CustomGUIs
         session.SelectInitial(initialSelectionIndices);
         var win = NewGridWindow(session, commandName, false, onDeleteEntries, host);
         win.Modeless = true;
+        win.ApplyOnDemand = applyOnDemand;
         var grid = new ModelessGrid { Window = win, Session = session, UIDocument = uidoc, CommandName = commandName, IsOpen = true };
         if (!string.IsNullOrWhiteSpace(commandName)) _openModeless[commandName] = grid;
         HookDocumentClosing(dispatcher);
@@ -106,14 +110,20 @@ public partial class CustomGUIs
         win.Accepted += () =>
         {
             var selected = session.SelectedEntries();
-            if (onActivate != null)
-                dispatcher.Post(app => { try { onActivate(selected); } catch (Exception ex) { ReportModelessError("action", ex); } });
+            // Enter: pending edits go to the model first, then the action runs, all in one API context
+            dispatcher.Post(app =>
+            {
+                if (applyOnDemand) ApplyPendingInApiContext(grid, onEditsApplied);
+                if (onActivate != null) { try { onActivate(selected); } catch (Exception ex) { ReportModelessError("action", ex); } }
+            });
             if (closeOnActivate) win.Dispatcher.BeginInvoke(new Action(() => win.Close()));
         };
-        win.EditsCommitted += () => ApplyEditsLive(grid, dispatcher, onEditsApplied);
+        if (applyOnDemand) win.ApplyRequested += () => ApplyEditsLive(grid, dispatcher, onEditsApplied);
+        else win.EditsCommitted += () => ApplyEditsLive(grid, dispatcher, onEditsApplied);
         win.Closed += (s, e) =>
         {
             grid.IsOpen = false;
+            if (applyOnDemand && !win.WasAccepted) { _pendingCellEdits.Clear(); _modifiedEntries.Clear(); }      // Esc or close: the pending edits are dropped
             if (!string.IsNullOrWhiteSpace(commandName) && _openModeless.TryGetValue(commandName, out var cur) && cur == grid) _openModeless.Remove(commandName);
             host.EditModeChanged(false);
             grid.RaiseClosed();
@@ -188,29 +198,32 @@ public partial class CustomGUIs
 
     private static void ApplyEditsLive(ModelessGrid g, ApiDispatcher dispatcher, Action onEditsApplied)
     {
-        dispatcher.Post(app =>
+        dispatcher.Post(app => ApplyPendingInApiContext(g, onEditsApplied));
+    }
+
+    /// <summary>Applies the pending edits to the model (one transaction per kind of edit, as in the blocking grid). Runs in an API context.</summary>
+    private static void ApplyPendingInApiContext(ModelessGrid g, Action onEditsApplied)
+    {
+        try
         {
-            try
-            {
-                if (!HasPendingEdits()) return;
-                _currentUIDoc = g.UIDocument;
-                ApplyCellEditsToEntities();
-                if (onEditsApplied != null) onEditsApplied();
-            }
-            catch (Exception ex) { ReportModelessError("apply edits", ex); }
-            finally
-            {
-                _pendingCellEdits.Clear();
-                _modifiedEntries.Clear();
-                if (g.IsOpen)
-                    g.Window.Dispatcher.BeginInvoke(new Action(() =>
-                    {
-                        g.Session.ClearEdited();
-                        g.Window.RefreshStatus();
-                        g.Window.Grid.InvalidateVisual();
-                    }));
-            }
-        });
+            if (!HasPendingEdits()) return;
+            _currentUIDoc = g.UIDocument;
+            ApplyCellEditsToEntities();
+            if (onEditsApplied != null) onEditsApplied();
+        }
+        catch (Exception ex) { ReportModelessError("apply edits", ex); }
+        finally
+        {
+            _pendingCellEdits.Clear();
+            _modifiedEntries.Clear();
+            if (g.IsOpen)
+                g.Window.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    g.Session.ClearEdited();
+                    g.Window.RefreshStatus();
+                    g.Window.Grid.InvalidateVisual();
+                }));
+        }
     }
 
     private static void ReportModelessError(string what, Exception ex)
