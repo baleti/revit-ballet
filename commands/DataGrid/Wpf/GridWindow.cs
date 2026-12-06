@@ -109,7 +109,7 @@ namespace RevitBallet.Commands.GridUi
                 FontFamily = new FontFamily("Segoe UI"), FontSize = 11, VerticalContentAlignment = VerticalAlignment.Center,
                 Padding = new Thickness(0), SelectionBrush = theme.Primary, Text = search0 ?? ""
             };
-            placeholder = new TextBlock { Text = "search", Foreground = theme.TextFaint, FontFamily = new FontFamily("Segoe UI"), FontSize = 11, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 0) };
+            placeholder = new TextBlock { Text = "", Foreground = theme.TextFaint, FontFamily = new FontFamily("Segoe UI"), FontSize = 11, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 0) };
             historyButton = new TextBlock { Text = "▾", Foreground = theme.TextDim, FontSize = 14, Padding = new Thickness(10, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand, ToolTip = "Search history (F4)" };
             historyButton.MouseLeftButtonUp += (s, e) => ShowHistory();
             var searchInner = new Grid();
