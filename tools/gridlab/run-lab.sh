@@ -2,7 +2,7 @@
 # usage: run-lab.sh <run-dir-on-host2> <tfm> <rows> [backends]    (build first: dotnet build Host -c Release)
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); RD=$1; TFM=$2; ROWS=$3; BK=${4:-winforms-dgv,winforms-custom,wpf-custom,webview2,skia}
-KEY=${CI_HOST2_KEY:-KEY_UNSET}; H2=${CI_HOST2:-user@vm-host}
+KEY=${CI_HOST2_KEY:?set CI_HOST2_KEY to the ssh key}; H2=${CI_HOST2:?set CI_HOST2 to user@host}
 h2() { ssh -i "$KEY" "$H2" "$@"; }
 if [ -z "${NOUPLOAD:-}" ]; then
   tar -C "$HERE/Host/bin/Release/$TFM" -cf - . | h2 "rm -rf $RD/lab-$TFM && mkdir -p $RD/lab-$TFM && tar -C $RD/lab-$TFM -xf - && cd $RD && tar -cf lab-$TFM.tar -C lab-$TFM . && $RD/gcp $RD/lab-$TFM.tar GUEST:C:/gridlab-$TFM.tar"
