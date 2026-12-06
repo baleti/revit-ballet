@@ -78,7 +78,8 @@ public partial class CustomGUIs
         List<int> initialSelectionIndices = null,
         Action onEditsApplied = null,
         bool applyOnDemand = false,
-        bool refreshIfOpen = false)
+        bool refreshIfOpen = false,
+        Action<List<Dictionary<string, object>>> onSelectInRevit = null)
     {
         if (entries == null || propertyNames == null || propertyNames.Count == 0) return null;
         if (string.IsNullOrWhiteSpace(commandName)) commandName = InferCommandNameFromCallStack();
@@ -103,6 +104,7 @@ public partial class CustomGUIs
         var win = NewGridWindow(session, commandName, false, onDeleteEntries, host);
         win.Modeless = true;
         win.ApplyOnDemand = applyOnDemand;
+        if (onSelectInRevit != null) win.SelectInRevit = rows => dispatcher.Post(app => { try { onSelectInRevit(rows); } catch (Exception ex) { ReportModelessError("select in Revit", ex); } });
         var grid = new ModelessGrid { Window = win, Session = session, UIDocument = uidoc, CommandName = commandName, IsOpen = true };
         if (!string.IsNullOrWhiteSpace(commandName)) _openModeless[commandName] = grid;
         HookDocumentClosing(dispatcher);

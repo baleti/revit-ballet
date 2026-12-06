@@ -990,7 +990,8 @@ public abstract class ListElementsBase : IExternalCommand
                     var uiApp = cData.Application;
                     var grid = CustomGUIs.DataGridModeless(elementData, propertyNames, GetType().Name,
                         rows => { var active = uiApp.ActiveUIDocument; if (active != null && rows.Count > 0) SelectChosenRows(active, rows); },
-                        closeOnActivate: true, applyOnDemand: true, refreshIfOpen: true);
+                        closeOnActivate: true, applyOnDemand: true, refreshIfOpen: true,
+                        onSelectInRevit: rows => { var active = uiApp.ActiveUIDocument; if (active != null && rows.Count > 0) SelectChosenRows(active, rows); });
                     if (grid != null) return Result.Succeeded;
                 }
                 catch (Autodesk.Revit.Exceptions.InvalidOperationException) { /* no API context for the ExternalEvent: the blocking grid below */ }

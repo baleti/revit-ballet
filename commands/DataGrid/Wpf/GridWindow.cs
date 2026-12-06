@@ -44,6 +44,8 @@ namespace RevitBallet.Commands.GridUi
         public Action<string> InfoHandler;
         /// <summary>Raised when the user accepted (Enter, double click, Space-next). In modeless use this runs the command's action.</summary>
         public event Action Accepted;
+        /// <summary>Right-click menu action: select the highlighted rows' elements in Revit (null = no menu). The grid never syncs selection by itself.</summary>
+        public Action<List<Dictionary<string, object>>> SelectInRevit;
         public event Action Cancelled;
         /// <summary>Raised after a paste or an advanced edit changed cells (the modeless host applies them to Revit now).</summary>
         public event Action EditsCommitted;
@@ -84,6 +86,14 @@ namespace RevitBallet.Commands.GridUi
             });
 
             grid = new GridControl(session, theme);
+            grid.ContextMenuOpening += (s, e) =>
+            {
+                var rows = session.SelectedEntries();
+                if (SelectInRevit == null || rows == null || rows.Count == 0) { e.Handled = true; return; }
+                var item = new MenuItem { Header = "Select in Revit (" + rows.Count + ")" };
+                item.Click += (s2, e2) => SelectInRevit(session.SelectedEntries());
+                grid.ContextMenu = new ContextMenu { Items = { item } };
+            };
 
             status = new TextBlock { Foreground = theme.TextDim, FontFamily = new FontFamily("Segoe UI"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 0), TextTrimming = TextTrimming.CharacterEllipsis };
             close = new TextBlock { Text = "✕", Foreground = theme.TextDim, FontFamily = new FontFamily("Segoe UI Symbol"), FontSize = 13, Padding = new Thickness(12, 0, 8, 0), VerticalAlignment = VerticalAlignment.Stretch, Cursor = Cursors.Hand };
@@ -293,7 +303,7 @@ namespace RevitBallet.Commands.GridUi
             string edit = session.EditMode ? " [EDIT MODE]" : "";
             string pend = pending > 0 ? " (" + pending + " pending edits)" : "";
             Title = "Selected: " + selected + ", Filtered: " + session.RowCount + ", Total: " + session.TotalCount + edit + pend;
-            status.Text = (string.IsNullOrWhiteSpace(commandName) ? "" : commandName + "   ") + "Selected " + selected + "   Filtered " + session.RowCount + "   Total " + session.TotalCount
+            status.Text = "Selected " + selected + "   Filtered " + session.RowCount + "   Total " + session.TotalCount
                 + (note.Length > 0 ? "   " + note : "")
                 + (side != null ? "   " + sideTitle + " " + side.SelectedRowCount + " of " + side.TotalCount : "")
                 + (session.EditMode ? "   EDIT MODE" : "") + (pending > 0 ? "   " + pending + " pending" : "");
