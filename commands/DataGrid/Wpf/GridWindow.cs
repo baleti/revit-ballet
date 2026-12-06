@@ -88,18 +88,16 @@ namespace RevitBallet.Commands.GridUi
             search = new TextBox
             {
                 Background = Brushes.Transparent, Foreground = theme.Text, CaretBrush = theme.Primary, BorderThickness = new Thickness(0),
-                FontFamily = new FontFamily("Segoe UI"), FontSize = 14, VerticalContentAlignment = VerticalAlignment.Center,
-                Padding = new Thickness(0, 6, 0, 6), SelectionBrush = theme.Primary, Text = search0 ?? ""
+                FontFamily = new FontFamily("Segoe UI"), FontSize = 12, VerticalContentAlignment = VerticalAlignment.Center,
+                Padding = new Thickness(0, 5, 0, 5), SelectionBrush = theme.Primary, Text = search0 ?? ""
             };
-            placeholder = new TextBlock { Text = "search", Foreground = theme.TextFaint, FontFamily = new FontFamily("Segoe UI"), FontSize = 14, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 0) };
+            placeholder = new TextBlock { Text = "search", Foreground = theme.TextFaint, FontFamily = new FontFamily("Segoe UI"), FontSize = 12, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 0) };
             historyButton = new TextBlock { Text = "▾", Foreground = theme.TextDim, FontSize = 14, Padding = new Thickness(10, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand, ToolTip = "Search history (F4)" };
             historyButton.MouseLeftButtonUp += (s, e) => ShowHistory();
             var searchInner = new Grid();
             searchInner.Children.Add(placeholder);
             searchInner.Children.Add(search);
             var searchDock = new DockPanel();
-            DockPanel.SetDock(closeHost, Dock.Right); searchDock.Children.Add(closeHost);
-            if (!string.IsNullOrWhiteSpace(commandName)) { DockPanel.SetDock(historyButton, Dock.Right); searchDock.Children.Add(historyButton); }
             searchDock.Children.Add(searchInner);
             // flat like the launcher: no rounded box, only a hairline under the input
             searchBorder = new Border

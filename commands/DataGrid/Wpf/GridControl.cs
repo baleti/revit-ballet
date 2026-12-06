@@ -21,7 +21,7 @@ namespace RevitBallet.Commands.GridUi
         readonly GridSession session;
         readonly GridTheme theme;
         readonly GridFont font = GridFont.Shared;
-        double fontSize = 12.5;
+        double fontSize = 12;
         double charW, rowH, headH, padX = 12;
         double scrollX, scrollY;
         double[] colW;
@@ -65,8 +65,8 @@ namespace RevitBallet.Commands.GridUi
         {
             fontSize = Math.Max(MinFont, Math.Min(MaxFont, size));
             charW = font.AdvanceEm * fontSize;
-            rowH = Math.Round(fontSize * 2.1);
-            headH = Math.Round(fontSize * 2.5);
+            rowH = Math.Round(fontSize * 1.9);
+            headH = Math.Round(fontSize * 2.2);
             if (colW != null) { FitAllColumns(); ClampScroll(); }
             InvalidateVisual();
         }
@@ -79,12 +79,26 @@ namespace RevitBallet.Commands.GridUi
             for (int c = 0; c < session.Columns.Count; c++) colW[c] = FitColumn(c);
         }
 
+        /// <summary>Width of the text in the grid's face at the current size (characters the face lacks count as an average one).</summary>
+        double TextWidth(string t)
+        {
+            var gt = font.Glyphs;
+            if (gt == null) return t.Length * charW;
+            double w = 0;
+            for (int i = 0; i < t.Length; i++)
+            {
+                ushort g;
+                w += font.Map.TryGetValue(t[i], out g) ? gt.AdvanceWidths[g] * fontSize : charW;
+            }
+            return w;
+        }
+
         public double FitColumn(int c, int sample = 300)
         {
-            int max = session.Columns[c].Header.Length;
+            double max = TextWidth(session.Columns[c].Header);
             int n = Math.Min(sample, session.RowCount);
-            for (int r = 0; r < n; r++) { int len = session.CellText(r, c).Length; if (len > max) max = len; }
-            return Math.Round(Math.Max(minColW, Math.Min(maxColW, max * charW + 2 * padX)));
+            for (int r = 0; r < n; r++) { double w = TextWidth(session.CellText(r, c)); if (w > max) max = w; }
+            return Math.Round(Math.Max(minColW, Math.Min(maxColW, max + 2 * padX + 8)));
         }
 
         public double ContentWidth
@@ -146,21 +160,35 @@ namespace RevitBallet.Commands.GridUi
 
         // ------------------------------------------------------------------ drawing
 
-        GlyphRun Run(string s, double x, double baseline, int maxChars, out bool fallback)
+        /// <summary>Glyph run for the text, cut with an ellipsis when it is wider than maxWidth. Null when the face lacks a character.</summary>
+        GlyphRun Run(string s, double x, double baseline, double maxWidth, out bool fallback)
         {
             fallback = false;
-            if (s.Length > maxChars) s = maxChars <= 1 ? "" : s.Substring(0, maxChars - 1) + "…";
             if (s.Length == 0) return null;
+            var gt = font.Glyphs;
             var idx = new ushort[s.Length];
             var adv = new double[s.Length];
+            double total = 0;
             for (int i = 0; i < s.Length; i++)
             {
                 char ch = s[i]; if (ch < ' ') ch = ' ';
                 ushort g;
                 if (!font.Map.TryGetValue(ch, out g)) { fallback = true; return null; }
-                idx[i] = g; adv[i] = charW;
+                idx[i] = g; adv[i] = gt.AdvanceWidths[g] * fontSize; total += adv[i];
             }
-            return new GlyphRun(font.Glyphs, 0, false, fontSize, 1.0f, idx, new Point(x, baseline), adv, null, null, null, null, null, null);
+            int n = s.Length;
+            if (total > maxWidth)
+            {
+                ushort dot;
+                double ell = font.Map.TryGetValue('\u2026', out dot) ? gt.AdvanceWidths[dot] * fontSize : adv[0];
+                if (!font.Map.ContainsKey('\u2026')) dot = idx[0];
+                double w = 0; n = 0;
+                while (n < s.Length && w + adv[n] + ell <= maxWidth) { w += adv[n]; n++; }
+                if (n == 0) return null;
+                Array.Resize(ref idx, n + 1); Array.Resize(ref adv, n + 1);
+                idx[n] = dot; adv[n] = ell; n++;
+            }
+            return new GlyphRun(gt, 0, false, fontSize, 1.0f, idx, new Point(x, baseline), adv, null, null, null, null, null, null);
         }
 
         const double TextPad = 8;   // space between a column border and its text
@@ -170,10 +198,11 @@ namespace RevitBallet.Commands.GridUi
             if (s.Length == 0) return;
             x += TextPad; w -= TextPad;      // text sits inside its column, never against the border
             x = Math.Round(x);               // whole pixels: fractional origins blur glyphs and make some cells look bolder
-            int maxChars = (int)((w - 8) / charW);
-            if (maxChars < 1) return;
+            double maxW = w - 8;
+            if (maxW < fontSize) return;
             bool fb;
-            var run = font.Glyphs == null ? null : Run(s, x, Math.Round(rowTop + height / 2 + fontSize * 0.35), maxChars, out fb);
+            double baseY = font.Glyphs == null ? 0 : Math.Round(rowTop + (height - fontSize * font.Glyphs.Height) / 2 + fontSize * font.Glyphs.Baseline);
+            var run = font.Glyphs == null ? null : Run(s, x, baseY, maxW, out fb);
             if (run != null) { dc.DrawGlyphRun(brush, run); return; }
             // characters the monospace face lacks (CJK, symbols): let WPF pick a face
             var ft = new FormattedText(s.Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' '), CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,

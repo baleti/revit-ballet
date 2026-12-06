@@ -76,12 +76,13 @@ namespace RevitBallet.Commands.GridUi
         }
     }
 
-    /// <summary>The monospace face the grid draws with: JetBrains Mono (embedded), else Consolas, else whatever WPF resolves.</summary>
+    /// <summary>The face the grid draws with: Segoe UI, the same as the search box and the status line (Arial if it is missing).
+    /// Glyph advances are the font's own, so text is proportional; <see cref="AdvanceEm"/> is only the average used to size columns.</summary>
     internal sealed class GridFont
     {
         public readonly GlyphTypeface Glyphs;
         public readonly Dictionary<char, ushort> Map;
-        public readonly double AdvanceEm;
+        public readonly double AdvanceEm = 0.57;
         public readonly Typeface Fallback = new Typeface("Segoe UI");
         public readonly string Name;
 
@@ -91,31 +92,14 @@ namespace RevitBallet.Commands.GridUi
         GridFont()
         {
             GlyphTypeface gt = null; string name = null;
-            try
+            foreach (var family in new[] { "Segoe UI", "Arial" })
             {
-                string dir = Path.Combine(PathHelper.RuntimeDirectory, "fonts");
-                string file = Path.Combine(dir, "JetBrainsMono-Regular.ttf");
-                if (!File.Exists(file))
-                {
-                    Directory.CreateDirectory(dir);
-                    using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("RevitBallet.Fonts.JetBrainsMono-Regular.ttf"))
-                    using (var f = File.Create(file)) { if (s != null) s.CopyTo(f); }
-                }
-                if (new FileInfo(file).Length > 1000) { gt = new GlyphTypeface(new Uri(file)); name = "JetBrains Mono"; }
-            }
-            catch { gt = null; }
-            if (gt == null)
-            {
-                foreach (var family in new[] { "Consolas", "Courier New" })
-                {
-                    GlyphTypeface g;
-                    if (new Typeface(family).TryGetGlyphTypeface(out g)) { gt = g; name = family; break; }
-                }
+                GlyphTypeface g;
+                try { if (new Typeface(family).TryGetGlyphTypeface(out g)) { gt = g; name = family; break; } } catch { }
             }
             Glyphs = gt;
             Name = name;
             Map = gt == null ? new Dictionary<char, ushort>() : gt.CharacterToGlyphMap.ToDictionary(k => (char)k.Key, k => k.Value);
-            AdvanceEm = gt != null && Map.ContainsKey('0') ? gt.AdvanceWidths[Map['0']] : 0.6;
         }
     }
 }
