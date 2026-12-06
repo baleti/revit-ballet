@@ -253,7 +253,7 @@ namespace RevitBallet.Commands.GridUi
             {
                 double y = headH + r * rowH - scrollY;
                 if ((r & 1) == 1) dc.DrawRectangle(theme.SurfaceAlt, null, new Rect(0, y, W, rowH));
-                if (!edit && session.IsRowSelected(r))
+                if (session.IsRowSelected(r))
                 {
                     dc.DrawRectangle(theme.Selection, null, new Rect(0, y, W, rowH));
                 }

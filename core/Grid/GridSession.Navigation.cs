@@ -63,7 +63,7 @@ namespace RevitBallet.Core.Grid
                 if (shift && anchorRow >= 0) { SelectRect(anchorRow, anchorCol, row, col); cursorRow = row; cursorCol = col; }
                 else
                 {
-                    if (!ctrl) cellSel.Clear();
+                    if (!ctrl) { ClearRows(); cellSel.Clear(); }
                     if (ctrl && cellSel.Contains(Key(row, col))) cellSel.Remove(Key(row, col)); else cellSel.Add(Key(row, col));
                     cursorRow = row; cursorCol = col; anchorRow = row; anchorCol = col;
                 }
@@ -143,7 +143,7 @@ namespace RevitBallet.Core.Grid
             int r = Clamp(cursorRow + dRow, 0, view.Count - 1);
             int c = dCol == 0 ? cursorCol : NextEditable(cursorCol, dCol);
             if (r == cursorRow && c == cursorCol) return;
-            cellSel.Clear(); cellSel.Add(Key(r, c));
+            ClearRows(); cellSel.Clear(); cellSel.Add(Key(r, c));
             cursorRow = r; cursorCol = c; anchorRow = r; anchorCol = c;
             Touch();
         }
@@ -170,7 +170,7 @@ namespace RevitBallet.Core.Grid
 
         void SelectRect(int r0, int c0, int r1, int c1)
         {
-            cellSel.Clear();
+            ClearRows(); cellSel.Clear();
             int p0 = display.IndexOf(c0), p1 = display.IndexOf(c1);
             if (p0 < 0 || p1 < 0) return;
             for (int r = Math.Max(0, Math.Min(r0, r1)); r <= Math.Min(view.Count - 1, Math.Max(r0, r1)); r++)
@@ -184,7 +184,8 @@ namespace RevitBallet.Core.Grid
             if (cellSel.Count == 0) return;
             var rows = cellSel.Select(k => (int)(k >> 20)).Distinct().ToList();
             cellSel.Clear();
-            foreach (int r in rows) foreach (int c in display) if (columns[c].Editable) cellSel.Add(Key(r, c));
+            ClearRows();
+            foreach (int r in rows) { SetRow(r, true); foreach (int c in display) if (columns[c].Editable) cellSel.Add(Key(r, c)); }
             Touch();
         }
 
@@ -197,6 +198,109 @@ namespace RevitBallet.Core.Grid
             cellSel.Clear();
             foreach (int c in cols) for (int r = 0; r < view.Count; r++) cellSel.Add(Key(r, c));
             Touch();
+        }
+
+        // ------------------------------------------------------------------ Excel style movement and fill
+
+        int LastEditableDisplayColumn()
+        {
+            for (int p = display.Count - 1; p >= 0; p--) if (columns[display[p]].Editable) return display[p];
+            return -1;
+        }
+
+        string CellValue(int row, int col)
+        {
+            object o;
+            return view[row].TryGetValue(columns[col].Name, out o) && o != null ? o.ToString() : "";
+        }
+
+        /// <summary>Move the cursor cell to (row, col) (clamped); extend keeps the anchor and selects the rectangle, else it becomes the single selected cell.</summary>
+        public void MoveCellTo(int row, int col, bool extend)
+        {
+            if (view.Count == 0 || cursorRow < 0 || col < 0) return;
+            row = Clamp(row, 0, view.Count - 1);
+            if (extend)
+            {
+                if (anchorRow < 0) { anchorRow = cursorRow; anchorCol = cursorCol; }
+                SelectRect(anchorRow, anchorCol, row, col);
+            }
+            else { ClearRows(); cellSel.Clear(); cellSel.Add(Key(row, col)); anchorRow = row; anchorCol = col; }
+            cursorRow = row; cursorCol = col;
+            Touch();
+        }
+
+        /// <summary>Where Ctrl+arrow lands along a line of cells (Excel): from a value next to a value, the last value of the block; otherwise the next value; else the edge.</summary>
+        static int JumpIndex(int count, int cur, int dir, Func<int, bool> filled)
+        {
+            int next = cur + dir;
+            if (next < 0 || next >= count) return cur;
+            if (filled(cur) && filled(next))
+            {
+                int i = next;
+                while (i + dir >= 0 && i + dir < count && filled(i + dir)) i += dir;
+                return i;
+            }
+            for (int i = next; i >= 0 && i < count; i += dir) if (filled(i)) return i;
+            return dir > 0 ? count - 1 : 0;
+        }
+
+        /// <summary>Ctrl+arrow (Ctrl+Shift+arrow extends the selection) in edit mode.</summary>
+        public void JumpCell(int dRow, int dCol, bool extend)
+        {
+            if (view.Count == 0 || cursorRow < 0 || cursorCol < 0) return;
+            int r = cursorRow, c = cursorCol;
+            if (dRow != 0) r = JumpIndex(view.Count, cursorRow, dRow, i => CellValue(i, cursorCol).Length > 0);
+            else
+            {
+                var cols = display.Where(x => columns[x].Editable).ToList();
+                int at = cols.IndexOf(cursorCol);
+                if (at < 0) return;
+                c = cols[JumpIndex(cols.Count, at, dCol, i => CellValue(cursorRow, cols[i]).Length > 0)];
+            }
+            MoveCellTo(r, c, extend);
+        }
+
+        /// <summary>Ctrl+D: the top cell of the selection in each selected column goes to the cells below it in the selection.</summary>
+        public int FillDown() { return Fill(true); }
+
+        /// <summary>Ctrl+R: the leftmost cell of the selection in each selected row goes to the cells to its right.</summary>
+        public int FillRight() { return Fill(false); }
+
+        /// <summary>Excel's Clear Contents: every selected editable cell becomes empty (a pending edit like any other).</summary>
+        public int ClearContents()
+        {
+            if (!editMode || cellSel.Count == 0) return 0;
+            host.BeginBatch();
+            int n = 0;
+            foreach (var cell in SelectedCells().ToList())
+                if (columns[cell.Value].Editable && CellValue(cell.Key, cell.Value).Length > 0 && ApplyValue(cell.Key, cell.Value, "")) n++;
+            Touch();
+            return n;
+        }
+
+        int Fill(bool down)
+        {
+            if (!editMode || cellSel.Count < 2) return 0;
+            host.BeginBatch();
+            var pos = DisplayPositions();
+            var cells = SelectedCells().ToList();
+            // the source of each line (column for down, row for right) is its first selected cell
+            var source = new Dictionary<int, KeyValuePair<int, int>>();
+            foreach (var cell in cells.OrderBy(x => down ? x.Key : pos[x.Value]))
+            {
+                int line = down ? cell.Value : cell.Key;
+                if (!source.ContainsKey(line)) source[line] = cell;
+            }
+            int n = 0;
+            foreach (var cell in cells)
+            {
+                var src = source[down ? cell.Value : cell.Key];
+                if (src.Key == cell.Key && src.Value == cell.Value) continue;
+                if (!columns[cell.Value].Editable) continue;
+                if (ApplyValue(cell.Key, cell.Value, CellValue(src.Key, src.Value))) n++;
+            }
+            Touch();
+            return n;
         }
 
         // ------------------------------------------------------------------ applying values

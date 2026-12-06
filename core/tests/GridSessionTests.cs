@@ -460,12 +460,57 @@ namespace RevitBallet.Core.Tests
         }
 
         [Fact]
-        public void CtrlArrowAddsCells()
+        public void CtrlArrowJumpsToTheEdgeOfTheBlockAndOverEmptyCells()
+        {
+            var data = Data(10);
+            foreach (int r in new[] { 3, 4, 5 }) data[r]["Name"] = "";          // a gap in column Name
+            var host = new Host();
+            var s = new GridSession(data, Props, host); s.PageRows = 4;
+            Key(s, GridKey.F2);
+            s.MoveCellTo(0, 1, false);                                          // Name, row 0
+            Key(s, GridKey.Down, GridMods.Ctrl);
+            Assert.Equal(2, s.CursorRow);                                       // end of the filled block
+            Key(s, GridKey.Down, GridMods.Ctrl);
+            Assert.Equal(6, s.CursorRow);                                       // over the gap to the next value
+            Key(s, GridKey.Down, GridMods.Ctrl);
+            Assert.Equal(9, s.CursorRow);                                       // end of the next block
+            Key(s, GridKey.Up, GridMods.Ctrl | GridMods.Shift);
+            Assert.Equal(6, s.CursorRow);
+            Assert.Equal(4, s.SelectedCellCount);                                // extended 9..6 in one column
+        }
+
+        [Fact]
+        public void ExcelHomeEndTabAndPaging()
         {
             Host h; var s = Make(out h);
             Key(s, GridKey.F2);
-            Key(s, GridKey.Down, GridMods.Ctrl); Key(s, GridKey.Down, GridMods.Ctrl);
-            Assert.Equal(3, s.SelectedCellCount);
+            Key(s, GridKey.End); Assert.Equal(4, s.CursorColumn);               // last editable column (Mark)
+            Key(s, GridKey.Home); Assert.Equal(1, s.CursorColumn);              // first editable column (Name)
+            Key(s, GridKey.End, GridMods.Ctrl); Assert.Equal(9, s.CursorRow);
+            Key(s, GridKey.Home, GridMods.Ctrl); Assert.Equal(0, s.CursorRow); Assert.Equal(1, s.CursorColumn);
+            Key(s, GridKey.Tab); Assert.Equal(2, s.CursorColumn);
+            Key(s, GridKey.Tab, GridMods.Shift); Assert.Equal(1, s.CursorColumn);
+            Key(s, GridKey.PageDown, GridMods.Shift); Assert.Equal(3, s.CursorRow);
+            Assert.Equal(4, s.SelectedCellCount);
+        }
+
+        [Fact]
+        public void CtrlDFillsDownAndCtrlRFillsRight()
+        {
+            Host h; var s = Make(out h);
+            Key(s, GridKey.F2);
+            s.MoveCellTo(0, 1, false);
+            Key(s, GridKey.Down, GridMods.Shift); Key(s, GridKey.Down, GridMods.Shift);
+            var res = Key(s, GridKey.D, GridMods.Ctrl);
+            Assert.Equal(GridCommand.CellsChanged, res.Command);
+            Assert.Equal(2, h.Log.Count);                                       // rows 1 and 2 got row 0's value
+            Assert.All(h.Log, l => Assert.EndsWith("=Item 0", l));
+            h.Log.Clear();
+            s.MoveCellTo(0, 1, false);
+            Key(s, GridKey.Right, GridMods.Shift);
+            Key(s, GridKey.R, GridMods.Ctrl);
+            Assert.Single(h.Log);
+            Assert.EndsWith("=Item 0", h.Log[0]);
         }
 
         [Fact]
@@ -473,7 +518,7 @@ namespace RevitBallet.Core.Tests
         {
             Host h; var s = Make(out h);
             Key(s, GridKey.F2);
-            Key(s, GridKey.Down, GridMods.Ctrl);
+            Key(s, GridKey.Down, GridMods.Shift);
             Key(s, GridKey.Space, GridMods.Shift);
             Assert.Equal(2 * 4, s.SelectedCellCount);   // 2 rows x 4 editable columns
             Assert.False(s.IsCellSelected(0, 0));        // Id
@@ -708,7 +753,7 @@ namespace RevitBallet.Core.Tests
         {
             Host h; var s = Make(out h);
             Key(s, GridKey.F2);
-            Key(s, GridKey.Down, GridMods.Ctrl);
+            Key(s, GridKey.Down, GridMods.Shift);
             Assert.Equal(new[] { 0, 1 }, s.SelectedEntries().Select(e => (int)e["Id"]).ToArray());
         }
 

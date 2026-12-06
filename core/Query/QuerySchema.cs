@@ -117,6 +117,20 @@ namespace RevitBallet.Core.Query
         {
             var r = new PathResolution();
             if (path == null) return r;
+            if (path.IndexOf(',') >= 0)
+            {
+                // a key list: the union of its keys, empty keys skipped ("a,,b", a trailing comma)
+                var union = new List<string>();
+                foreach (string key in path.Split(','))
+                {
+                    if (key.Length == 0) continue;
+                    var one = Resolve(key);
+                    foreach (var f in one.Fields) if (!union.Contains(f)) union.Add(f);
+                    foreach (var g in one.BareGroups) if (!r.BareGroups.Contains(g)) r.BareGroups.Add(g);
+                }
+                r.Fields = AllFields().Where(union.Contains).ToList();
+                return r;
+            }
             string[] segs = Groups.Count == 0 ? new[] { path } : path.Split('.');
             string first = segs[0];
             var fields = new List<string>();

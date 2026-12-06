@@ -27,6 +27,7 @@ namespace RevitBallet.Commands.GridUi
         readonly TextBlock status, placeholder, close, historyButton;
         readonly Border searchBorder;
         Border statusBar, frame;
+        Popup acPopup; ListBox acList; int acStart; bool acSetting;
         readonly System.Windows.Controls.Grid body;       // holds the grid, and a second one when a side pane is added
         GridSession side; GridControl sideGrid; bool sideActive; string sideTitle = "";
         readonly DispatcherTimer debounce;
@@ -88,11 +89,65 @@ namespace RevitBallet.Commands.GridUi
             grid = new GridControl(session, theme);
             grid.ContextMenuOpening += (s, e) =>
             {
+                var menu = new ContextMenu();
+                Func<string, string, Action, MenuItem> add = (header, keys, act) =>
+                {
+                    var mi = new MenuItem { Header = header, InputGestureText = keys };
+                    mi.Click += (s2, e2) => { try { act(); } catch (Exception ex) { Log.Info("DataGrid", "menu action failed: " + ex); } };
+                    menu.Items.Add(mi); return mi;
+                };
+                Action<string> query = q =>
+                {
+                    string t = search.Text.TrimEnd();
+                    search.Text = (t.Length > 0 ? t + " " : "") + q; search.CaretIndex = search.Text.Length; FocusSearch();
+                };
+                string colKey = session.CursorColumn >= 0 && session.CursorColumn < session.Columns.Count
+                    ? RevitBallet.Core.Query.QueryCompletion.KeyOf(session.Columns[session.CursorColumn].Name) : null;
+                bool edit = session.EditMode, cells = edit && session.SelectedCellCount > 0;
                 var rows = session.SelectedEntries();
-                if (SelectInRevit == null || rows == null || rows.Count == 0) { e.Handled = true; return; }
-                var item = new MenuItem { Header = "Select in Revit" };
-                item.Click += (s2, e2) => SelectInRevit(session.SelectedEntries());
-                grid.ContextMenu = new ContextMenu { Items = { item } };
+                bool anyRows = rows != null && rows.Count > 0;
+                Action sep = () => { if (menu.Items.Count > 0 && !(menu.Items[menu.Items.Count - 1] is Separator)) menu.Items.Add(new Separator()); };
+                Action<GridCommand> run = c => Execute(GridKeyResult.Done(c));
+
+                if (cells) add("Edit cells...", "Ctrl+H", () => run(GridCommand.AdvancedEdit));
+                if (cells || (!edit && anyRows)) add("Copy", "Ctrl+C", () => run(GridCommand.Copy));
+                if (edit) add("Paste", "Ctrl+V", () => run(GridCommand.Paste));
+                if (cells)
+                {
+                    sep();
+                    add("Fill down", "Ctrl+D", () => { session.FillDown(); run(GridCommand.CellsChanged); });
+                    add("Fill right", "Ctrl+R", () => { session.FillRight(); run(GridCommand.CellsChanged); });
+                    add("Clear contents", "", () => { session.ClearContents(); run(GridCommand.CellsChanged); });
+                }
+                sep();
+                if (edit)
+                {
+                    add("Select row", "Shift+Space", () => { session.SelectRowsOfCells(); grid.InvalidateVisual(); RefreshStatus(); });
+                    add("Select column", ApplyOnDemand ? "Ctrl+Alt+Space" : "Ctrl+Space", () => { session.SelectColumnsOfCells(); grid.InvalidateVisual(); RefreshStatus(); });
+                }
+                add("Select all", "Ctrl+A", () => { session.SelectAll(); grid.InvalidateVisual(); RefreshStatus(); });
+                if (colKey != null)
+                {
+                    sep();
+                    add("Sort A to Z", "", () => query("/s " + colKey + " asc"));
+                    add("Sort Z to A", "", () => query("/s " + colKey + " desc"));
+                    add("Show only this column", "", () => query("/ft " + colKey));
+                    add("Hide this column", "", () => query("/rt " + colKey));
+                }
+                sep();
+                var em = new MenuItem { Header = edit ? "Leave edit mode" : "Edit mode", InputGestureText = "F2" };
+                em.Click += (s2, e2) => { var r = session.HandleKey(GridKey.F2, GridMods.None, GridFocus.Grid, false); if (r.Handled) Execute(r); };
+                menu.Items.Add(em);
+                add("Export to CSV", "Ctrl+E", () => run(GridCommand.Export));
+                if (DeleteHandler != null && anyRows) add("Delete rows", "Delete", () => run(GridCommand.Delete));
+                if (SelectInRevit != null && anyRows)
+                {
+                    sep();
+                    add("Select in Revit", ApplyOnDemand ? "Ctrl+Space" : "", () => SelectInRevit(session.SelectedEntries()));
+                }
+                while (menu.Items.Count > 0 && menu.Items[menu.Items.Count - 1] is Separator) menu.Items.RemoveAt(menu.Items.Count - 1);
+                if (menu.Items.Count == 0) { e.Handled = true; return; }
+                grid.ContextMenu = menu;
             };
 
             status = new TextBlock { Foreground = theme.TextDim, FontFamily = new FontFamily("Segoe UI"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 0), TextTrimming = TextTrimming.CharacterEllipsis };
@@ -146,6 +201,7 @@ namespace RevitBallet.Commands.GridUi
             {
                 placeholder.Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
                 session.SearchInput = search.Text;   // the keys rules see the box as typed, not as last applied
+                if (!acSetting && acPopup != null && acPopup.IsOpen) NarrowCompletion();
                 if (debounceSearch) { debounce.Stop(); debounce.Start(); } else ApplySearch();
             };
             search.LostFocus += (s, e) => RecordHistory();
@@ -270,13 +326,126 @@ namespace RevitBallet.Commands.GridUi
             if (first != null) first.Focus();
         }
 
+        // ------------------------------------------------------------------ query completion (Tab / Ctrl+Space in the search box)
+
+        bool CompletionOpen { get { return acPopup != null && acPopup.IsOpen; } }
+
+        RevitBallet.Core.Query.CompletionResult ComputeCompletion()
+        {
+            return RevitBallet.Core.Query.QueryCompletion.Complete(search.Text, session.Schema, session.DistinctValues);
+        }
+
+        /// <summary>Returns true when the key was a completion key. Tab (or Ctrl+Space where that is free) asks: one candidate completes at once, several open the popup.</summary>
+        bool HandleCompletionKey(Key k, KeyEventArgs e)
+        {
+            var mods = Keyboard.Modifiers;
+            if (CompletionOpen)
+            {
+                bool ctrl = (mods & ModifierKeys.Control) != 0;
+                if (k == Key.Down || (ctrl && k == Key.J)) { MoveCompletion(1); e.Handled = true; return true; }
+                if (k == Key.Up || (ctrl && k == Key.K)) { MoveCompletion(-1); e.Handled = true; return true; }
+                if (k == Key.Tab || k == Key.Enter) { AcceptCompletion(acList.SelectedItem as RevitBallet.Core.Query.CompletionItem); e.Handled = true; return true; }
+                if (k == Key.Escape) { acPopup.IsOpen = false; e.Handled = true; return true; }
+                return false;                       // typing goes on and narrows the list
+            }
+            bool tab = k == Key.Tab && (mods == ModifierKeys.None);
+            bool ctrlSpace = k == Key.Space && mods == ModifierKeys.Control && !ApplyOnDemand;
+            if (!tab && !ctrlSpace) return false;
+            var res = ComputeCompletion();
+            if (res.Items.Count == 0) return false;               // Tab keeps its old job when there is nothing to complete
+            e.Handled = true;
+            if (res.Items.Count == 1) { Insert(res.Start, res.Items[0]); return true; }
+            ShowCompletion(res);
+            return true;
+        }
+
+        void Insert(int start, RevitBallet.Core.Query.CompletionItem item)
+        {
+            if (item == null) return;
+            acSetting = true;
+            try
+            {
+                string t = search.Text;
+                search.Text = t.Substring(0, Math.Min(start, t.Length)) + item.Insert;
+                search.CaretIndex = search.Text.Length;
+            }
+            finally { acSetting = false; }
+        }
+
+        void AcceptCompletion(RevitBallet.Core.Query.CompletionItem item)
+        {
+            if (acPopup != null) acPopup.IsOpen = false;
+            Insert(acStart, item);
+            FocusSearch();
+        }
+
+        void MoveCompletion(int d)
+        {
+            int n = acList.Items.Count; if (n == 0) return;
+            int i = Math.Max(0, Math.Min(n - 1, acList.SelectedIndex + d));
+            acList.SelectedIndex = i; acList.ScrollIntoView(acList.SelectedItem);
+        }
+
+        /// <summary>Typing while the popup is open recomputes the candidates from the text (the same computation Tab uses); nothing left closes it.</summary>
+        void NarrowCompletion()
+        {
+            var res = ComputeCompletion();
+            if (res.Items.Count == 0) { acPopup.IsOpen = false; return; }
+            acStart = res.Start;
+            acList.ItemsSource = res.Items;
+            acList.SelectedIndex = 0;
+            acList.ScrollIntoView(acList.SelectedItem);
+        }
+
+        void ShowCompletion(RevitBallet.Core.Query.CompletionResult res)
+        {
+            if (acPopup == null)
+            {
+                acList = new ListBox
+                {
+                    Background = theme.Header, Foreground = theme.Text, BorderThickness = new Thickness(0), FontFamily = new FontFamily("Segoe UI"), FontSize = 11,
+                    Padding = new Thickness(2), Focusable = false
+                };
+                var row = new FrameworkElementFactory(typeof(StackPanel)); row.SetValue(StackPanel.OrientationProperty, Orientation.Horizontal);
+                Action<string, double, Brush> col = (path, minW, brush) =>
+                {
+                    var tb = new FrameworkElementFactory(typeof(TextBlock));
+                    tb.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(path));
+                    tb.SetValue(TextBlock.MinWidthProperty, minW);
+                    tb.SetValue(TextBlock.ForegroundProperty, brush);
+                    tb.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 14, 0));
+                    row.AppendChild(tb);
+                };
+                col("Label", 190, theme.Text); col("Alias", 100, theme.TextDim); col("Description", 0, theme.TextFaint);
+                acList.ItemTemplate = new DataTemplate { VisualTree = row };
+                acList.ItemContainerStyle = ThemedItemStyle(1);
+                acList.PreviewMouseLeftButtonUp += (s, e) =>
+                {
+                    var item = (e.OriginalSource as FrameworkElement)?.DataContext as RevitBallet.Core.Query.CompletionItem;
+                    if (item != null) { AcceptCompletion(item); e.Handled = true; }
+                };
+                acPopup = new Popup
+                {
+                    PlacementTarget = searchBorder, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, PopupAnimation = PopupAnimation.None,
+                    Child = new Border { Background = theme.Header, BorderBrush = theme.Outline, BorderThickness = new Thickness(1), Child = acList, Margin = new Thickness(0, 0, 8, 8) }
+                };
+                Deactivated += (s, e) => { if (acPopup.IsOpen) acPopup.IsOpen = false; };
+            }
+            acStart = res.Start;
+            acList.ItemsSource = res.Items;
+            acList.MaxHeight = Math.Max(120, (grid.RowHeight + 2) * 12);
+            acList.Width = Math.Max(300, searchBorder.ActualWidth - 20);
+            acList.SelectedIndex = 0;
+            acPopup.IsOpen = true;
+        }
+
         /// <summary>List items without the stock blue selection: rounded, theme colours.</summary>
-        Style ThemedItemStyle()
+        Style ThemedItemStyle(double pad = 5)
         {
             var tpl = new ControlTemplate(typeof(ListBoxItem));
             var border = new FrameworkElementFactory(typeof(Border)) { Name = "bd" };
             border.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
-            border.SetValue(Border.PaddingProperty, new Thickness(8, 5, 8, 5));
+            border.SetValue(Border.PaddingProperty, new Thickness(8, pad, 8, pad));
             border.SetValue(Border.BackgroundProperty, Brushes.Transparent);
             var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
             border.AppendChild(presenter);
@@ -333,7 +502,7 @@ namespace RevitBallet.Commands.GridUi
                 case Key.Tab: return GridKey.Tab; case Key.Delete: return GridKey.Delete;
                 case Key.F2: return GridKey.F2; case Key.F4: return GridKey.F4; case Key.F5: return GridKey.F5;
                 case Key.A: return GridKey.A; case Key.C: return GridKey.C; case Key.D: return GridKey.D; case Key.E: return GridKey.E;
-                case Key.S: return GridKey.S; case Key.V: return GridKey.V;
+                case Key.H: return GridKey.H; case Key.R: return GridKey.R; case Key.S: return GridKey.S; case Key.V: return GridKey.V;
                 case Key.OemPlus: case Key.Add: return GridKey.Plus;
                 case Key.OemMinus: case Key.Subtract: return GridKey.Minus;
             }
@@ -356,6 +525,7 @@ namespace RevitBallet.Commands.GridUi
             if (historyPopup != null && historyPopup.IsOpen) return;
             Key k = e.Key == Key.System ? e.SystemKey : e.Key;
             var focus = search.IsKeyboardFocusWithin ? GridFocus.Search : GridFocus.Grid;
+            if (focus == GridFocus.Search && HandleCompletionKey(k, e)) return;
             if (side != null && k == Key.Tab && Keyboard.Modifiers == ModifierKeys.None)
             {
                 // search -> left -> right -> search
@@ -413,6 +583,7 @@ namespace RevitBallet.Commands.GridUi
                 case GridCommand.FocusSearch: FocusSearch(); break;
                 case GridCommand.FocusGrid: FocusGrid(); break;
                 case GridCommand.ShowHistory: ShowHistory(); break;
+                case GridCommand.CellsChanged: grid.InvalidateVisual(); RefreshStatus(); RaiseEditsCommitted(); break;
                 case GridCommand.ScrollX: grid.ScrollBy(res.ScrollDx, 0); break;
             }
         }

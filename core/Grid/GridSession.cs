@@ -360,6 +360,26 @@ namespace RevitBallet.Core.Grid
 
         /// <summary>The query vocabulary of this grid: its columns (names matched ignoring spaces), the per-row text index as the free-text
         /// haystack, and the computed selection-set field when the host supplied one.</summary>
+        /// <summary>The query vocabulary of this grid (its columns), for completion.</summary>
+        public RevitBallet.Core.Query.QuerySchema Schema { get { if (querySchema == null) BuildSchema(); return querySchema; } }
+
+        /// <summary>Distinct non-empty values the given fields have across all rows, sorted (the value stage of completion).</summary>
+        public IEnumerable<string> DistinctValues(IList<string> fields)
+        {
+            var schema = Schema;
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in all)
+                foreach (var f in fields)
+                {
+                    string v = schema.CellText(row, f);
+                    if (v != null) set.Add(v.Trim());
+                }
+            var list = new List<string>(set);
+            list.RemoveAll(x => x.Length == 0);
+            list.Sort(StringComparer.OrdinalIgnoreCase);
+            return list;
+        }
+
         void BuildSchema()
         {
             var schema = QuerySchema.FromColumns(propertyNames);

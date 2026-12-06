@@ -8,7 +8,7 @@ namespace RevitBallet.Core.Grid
     {
         None, Up, Down, Left, Right, PageUp, PageDown, Home, End,
         Space, Enter, Escape, Tab, Delete, F2, F4, F5,
-        A, C, D, E, S, V, Plus, Minus, Other
+        A, C, D, E, H, R, S, V, Plus, Minus, Other
     }
 
     [Flags]
@@ -41,6 +41,8 @@ namespace RevitBallet.Core.Grid
         FocusSearch,
         FocusGrid,
         ShowHistory,
+        /// <summary>Cells were changed by a fill (Ctrl+D / Ctrl+R): repaint and report the pending edits.</summary>
+        CellsChanged,
         /// <summary>Scroll horizontally by <see cref="GridKeyResult.ScrollDx"/> pixels.</summary>
         ScrollX,
     }

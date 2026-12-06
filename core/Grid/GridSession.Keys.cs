@@ -9,7 +9,7 @@ namespace RevitBallet.Core.Grid
         /// <summary>
         /// The key bindings, in one place. Mirrors the previous grid: F2 (and F5) edit mode / advanced edit, Escape leaves edit
         /// mode then cancels, Enter accepts, Space with an empty search accepts the next (Shift: previous) row,
-        /// arrows move the row or (edit mode) the cell, Left/Right scroll in row mode, Tab swaps grid and search,
+        /// arrows move the row or (edit mode) the cell, Left/Right scroll in row mode, Tab swaps grid and search (in edit mode it moves right, like Excel; Ctrl+arrows jump over blocks, Home/End/Ctrl+Home/Ctrl+End, Ctrl+D / Ctrl+R fill),
         /// Delete asks the host, Ctrl+V pastes, Ctrl+E exports, Ctrl +/- zoom, Alt+S screens, Alt+D / F4 search.
         /// Returns what the UI still has to do; <see cref="GridKeyResult.Handled"/> false means "let the control process it".
         /// </summary>
@@ -34,10 +34,25 @@ namespace RevitBallet.Core.Grid
             {
                 int dr = key == GridKey.Up ? -1 : key == GridKey.Down ? 1 : 0;
                 int dc = key == GridKey.Left ? -1 : key == GridKey.Right ? 1 : 0;
-                if (shift) ExtendCell(dr, dc, true);
-                else if (ctrl) ExtendCell(dr, dc, false);
+                if (ctrl) JumpCell(dr, dc, shift);          // Excel: to the edge of the block of values, or the next value
+                else if (shift) ExtendCell(dr, dc, true);
                 else MoveCell(dr, dc);
                 return GridKeyResult.Done();
+            }
+            if (inGrid && editMode)
+            {
+                // the rest of the Excel movement keys
+                switch (key)
+                {
+                    case GridKey.Home: MoveCellTo(ctrl ? 0 : cursorRow, FirstEditableDisplayColumn(), shift); return GridKeyResult.Done();
+                    case GridKey.End: MoveCellTo(ctrl ? view.Count - 1 : cursorRow, LastEditableDisplayColumn(), shift); return GridKeyResult.Done();
+                    case GridKey.PageUp: MoveCellTo(cursorRow - Math.Max(1, PageRows - 1), cursorCol, shift); return GridKeyResult.Done();
+                    case GridKey.PageDown: MoveCellTo(cursorRow + Math.Max(1, PageRows - 1), cursorCol, shift); return GridKeyResult.Done();
+                    case GridKey.Tab: MoveCell(0, shift ? -1 : 1); return GridKeyResult.Done();
+                    case GridKey.D: if (ctrl) { FillDown(); return GridKeyResult.Done(GridCommand.CellsChanged); } break;
+                    case GridKey.H: if (ctrl && cellSel.Count > 0) return GridKeyResult.Done(GridCommand.AdvancedEdit); break;    // Excel's Find and Replace
+                    case GridKey.R: if (ctrl) { FillRight(); return GridKeyResult.Done(GridCommand.CellsChanged); } break;
+                }
             }
             if (key == GridKey.V && ctrl && editMode && inGrid) return GridKeyResult.Done(GridCommand.Paste);
             if (key == GridKey.C && ctrl && inGrid) return GridKeyResult.Done(GridCommand.Copy);
@@ -85,16 +100,6 @@ namespace RevitBallet.Core.Grid
                     case GridKey.PageDown: MoveRows(Math.Max(1, PageRows - 1), shift); return GridKeyResult.Done();
                     case GridKey.Home: GoToRow(0, shift); return GridKeyResult.Done();
                     case GridKey.End: GoToRow(view.Count - 1, shift); return GridKeyResult.Done();
-                }
-            }
-            else if (inGrid && editMode)
-            {
-                switch (key)
-                {
-                    case GridKey.PageUp: MoveCell(-Math.Max(1, PageRows - 1), 0); return GridKeyResult.Done();
-                    case GridKey.PageDown: MoveCell(Math.Max(1, PageRows - 1), 0); return GridKeyResult.Done();
-                    case GridKey.Home: MoveCell(-cursorRow, 0); return GridKeyResult.Done();
-                    case GridKey.End: MoveCell(view.Count, 0); return GridKeyResult.Done();
                 }
             }
             return GridKeyResult.Unhandled;
