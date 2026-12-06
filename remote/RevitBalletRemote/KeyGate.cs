@@ -176,7 +176,9 @@ namespace RevitBalletRemote
                 var up = new Native.INPUT { type = 1 }; up.u.ki = new Native.KEYBDINPUT { wVk = (ushort)vk, wScan = scan, dwFlags = Native.KEYEVENTF_KEYUP, dwExtraInfo = OwnMark };
                 list.Add(down); list.Add(up);
             }
-            if (list.Count > 0) Native.SendInput((uint)list.Count, list.ToArray(), Marshal.SizeOf(typeof(Native.INPUT)));
+            if (list.Count == 0) return;
+            uint sent = Native.SendInput((uint)list.Count, list.ToArray(), Marshal.SizeOf(typeof(Native.INPUT)));
+            if (sent != list.Count) LauncherLog.Write("SendInput typed " + sent + " of " + list.Count + " events (error " + Marshal.GetLastWin32Error() + ", struct " + Marshal.SizeOf(typeof(Native.INPUT)) + ")");
         }
 
         public void Dispose()

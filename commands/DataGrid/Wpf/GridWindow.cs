@@ -143,8 +143,10 @@ namespace RevitBallet.Commands.GridUi
                 if (e2.ClickCount == 1) Log.Info("DataGrid", "mouse down: lwin=" + KeyDown(0x5B) + " rwin=" + KeyDown(0x5C) + " alt=" + KeyDown(0x12) + " shift=" + KeyDown(0x10) + " wpf=" + Keyboard.Modifiers);
                 if (!mod || e2.ButtonState != MouseButtonState.Pressed) return;
                 e2.Handled = true;
+                bool win = KeyDown(0x5B) || KeyDown(0x5C);
                 try { DragMove(); }
                 catch (Exception ex) { Log.Info("DataGrid", "drag failed: " + ex.Message); }
+                if (win) MaskWinRelease();
             };
             SourceInitialized += (s, e) => { RoundCorners(); };
             Loaded += (s, e) =>
@@ -415,6 +417,18 @@ namespace RevitBallet.Commands.GridUi
         // ------------------------------------------------------------------ placement
 
         [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vKey);
+        [StructLayout(LayoutKind.Sequential)] struct KbdInput { public uint type; public ushort vk, scan; public uint flags, time; public IntPtr extra; public long pad1, pad2; }
+        [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, KbdInput[] inputs, int size);
+
+        /// <summary>Releasing Win with nothing else pressed opens the Start menu. A press of an unassigned key while Win is still down makes Windows treat
+        /// Win as used (the trick key-remapping tools use), so a Win+drag move ends quietly.</summary>
+        static void MaskWinRelease()
+        {
+            var down = new KbdInput { type = 1, vk = 0xE8 };
+            var up = new KbdInput { type = 1, vk = 0xE8, flags = 2 };
+            SendInput(2, new[] { down, up }, Marshal.SizeOf(typeof(KbdInput)));
+        }
+
         static bool KeyDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
 
         static class Dwm
