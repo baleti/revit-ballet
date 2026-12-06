@@ -69,8 +69,8 @@ namespace RevitBallet.Commands.GridUi
         void UpdateFrame()
         {
             if (frame == null) return;
-            if (framePending) { frame.BorderBrush = theme.Primary; frame.BorderThickness = new Thickness(4); }
-            else if (IsActive) { frame.BorderBrush = FocusBrush(); frame.BorderThickness = new Thickness(3); }
+            if (framePending) { frame.BorderBrush = theme.Primary; frame.BorderThickness = new Thickness(3); }
+            else if (IsActive) { frame.BorderBrush = FocusBrush(); frame.BorderThickness = new Thickness(2); }
             else { frame.BorderBrush = theme.Outline; frame.BorderThickness = new Thickness(1); }
         }
 
