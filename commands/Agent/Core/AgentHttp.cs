@@ -154,7 +154,8 @@ namespace RevitBallet.Commands.Agent
             if (name.StartsWith("postable:", StringComparison.Ordinal))
             {
                 string pn = name.Substring(9);
-                jobCode = core.PostableCommands.FirstOrDefault(c => string.Equals(c, pn, StringComparison.OrdinalIgnoreCase));
+                // Revit's internal command ids ("ID_EDIT_TYPE", the ones in a KeyboardShortcuts file) are accepted as they are; the engine checks them
+                jobCode = pn.StartsWith("ID_", StringComparison.Ordinal) ? pn : core.PostableCommands.FirstOrDefault(c => string.Equals(c, pn, StringComparison.OrdinalIgnoreCase));
                 if (jobCode == null) throw new AgentException(404, "not_found", "unknown Revit command '" + pn + "' (GET /v1/postable lists them)");
                 jobCode = "postable:" + jobCode;
             }

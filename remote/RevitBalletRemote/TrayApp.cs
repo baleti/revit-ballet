@@ -57,7 +57,12 @@ namespace RevitBalletRemote
 
             if (service.KeyHook)
             {
-                gate = new KeyGate(ui);
+                ShortcutTable table = null;
+                if (service.Shortcuts) { try { table = ShortcutTable.LoadEmbedded(); } catch (Exception ex) { LauncherLog.Write("shortcut table failed: " + ex.Message); } }
+                TextFocus.Start();
+                gate = new KeyGate(ui, table);
+                LauncherLog.Write("shortcut table: " + (table == null ? 0 : table.Count) + " sequences");
+                gate.ShortcutTriggered += RunShortcut;
                 LauncherLog.Write("key hook " + (gate.Error ?? "installed"));
                 gate.Triggered += ShowKind;
                 if (gate.Error != null) Notify("Remote commands", gate.Error + ". The Alt hotkeys and the tray icon still work.", ToolTipIcon.Warning);
@@ -239,6 +244,30 @@ namespace RevitBalletRemote
             });
         }
 
+        private readonly Dictionary<int, LocalAgent.Instance> instanceByPid = new Dictionary<int, LocalAgent.Instance>();
+        private int instancesAt;
+
+        /// <summary>A key sequence from the shortcut table: run that command in the Revit the keys were typed into.</summary>
+        private void RunShortcut(Shortcut sc, int pid)
+        {
+            Background("shortcut " + sc.Sequence, () =>
+            {
+                LocalAgent.Instance inst;
+                bool fresh = unchecked(Environment.TickCount - instancesAt) < 5000;
+                if (!fresh || !instanceByPid.TryGetValue(pid, out inst))
+                {
+                    string problem; instanceByPid.Clear();
+                    foreach (var i in LocalAgent.Discover(out problem)) instanceByPid[i.Pid] = i;
+                    instancesAt = Environment.TickCount;
+                    if (!instanceByPid.TryGetValue(pid, out inst)) { Tell(sc.Sequence, "Revit " + pid + " has no Revit Ballet agent (is the add-in loaded?)", ToolTipIcon.Warning); return; }
+                }
+                var row = new RemoteRow { Id = "shortcut|" + sc.Sequence, Preview = sc.Command, Target = "local", Port = inst.Port, Command = sc.Command };
+                row.Fields["kind"] = sc.Revit ? "revit" : "addin";
+                row.Fields[RemoteRows.FieldInstance] = inst.Label; row.Fields[RemoteRows.FieldPid] = inst.Pid.ToString();
+                InvokeLocal(row);
+            });
+        }
+
         private void WatchJob(RemoteRow row, string id, string what)
         {
             int failures = 0; bool toldBlocked = false; var started = Stopwatch.StartNew(); bool toldQueued = false;
@@ -300,7 +329,7 @@ namespace RevitBalletRemote
 
         private void Exit()
         {
-            icon.Visible = false; icon.Dispose(); hotkey.Dispose(); altBacktick.Dispose(); altQ.Dispose(); ctrlAltBacktick.Dispose(); ctrlAltQ.Dispose(); if (gate != null) gate.Dispose(); focusWatch.Stop();
+            icon.Visible = false; icon.Dispose(); hotkey.Dispose(); altBacktick.Dispose(); altQ.Dispose(); ctrlAltBacktick.Dispose(); ctrlAltQ.Dispose(); if (gate != null) gate.Dispose(); TextFocus.Stop(); focusWatch.Stop();
             ExitThread();
         }
 

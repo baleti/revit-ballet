@@ -24,6 +24,14 @@ namespace RevitBallet.Commands.Agent
             if (name.StartsWith("postable:", StringComparison.Ordinal))
             {
                 var pn = name.Substring(9);
+                if (pn.StartsWith("ID_", StringComparison.Ordinal))
+                {
+                    RevitCommandId internalId = null;
+                    try { internalId = RevitCommandId.LookupCommandId(pn); } catch (Exception) { }
+                    if (internalId == null) { r.Diagnostics.Add(new EngineDiagnostic { Severity = "error", Id = "unknown_command", Message = "Revit has no command with the internal id '" + pn + "'" }); return r; }
+                    r.Success = true; r.Compiled = pn;
+                    return r;
+                }
                 PostableCommand pc;
                 if (!Enum.TryParse(pn, out pc) || RevitCommandId.LookupPostableCommandId(pc) == null)
                 {
@@ -50,6 +58,13 @@ namespace RevitBallet.Commands.Agent
             {
                 // Revit runs a posted command after the current one ends, so this returns at once; the command itself is not tracked.
                 try { ((UIApplication)context.UIApp).PostCommand(RevitCommandId.LookupPostableCommandId((PostableCommand)compiled)); result.Ok = true; result.Value = "posted"; }
+                catch (Exception ex) { result.ErrorKind = "runtime"; result.ErrorMessage = ex.GetType().Name + ": " + ex.Message; }
+                return result;
+            }
+            var internalName = compiled as string;
+            if (internalName != null)
+            {
+                try { ((UIApplication)context.UIApp).PostCommand(RevitCommandId.LookupCommandId(internalName)); result.Ok = true; result.Value = "posted"; }
                 catch (Exception ex) { result.ErrorKind = "runtime"; result.ErrorMessage = ex.GetType().Name + ": " + ex.Message; }
                 return result;
             }

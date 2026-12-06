@@ -18,6 +18,8 @@ namespace RevitBalletRemote
         public RemoteConfig Config { get; private set; }
         /// <summary>"keyHook": false in remote.json turns the Revit-focus keys (` and Q`) off; the Alt hotkeys and Win+` stay.</summary>
         public bool KeyHook { get; private set; }
+        /// <summary>"shortcuts": false in remote.json keeps the key sequences (FS, WD ...) with Revit's own shortcut file instead of the launcher.</summary>
+        public bool Shortcuts { get; private set; }
 
         public RemoteService() { Reload(); }
 
@@ -26,8 +28,8 @@ namespace RevitBalletRemote
             string json = null;
             try { if (File.Exists(ConfigPath)) json = File.ReadAllText(ConfigPath); } catch (Exception) { }
             Config = RemoteConfig.Parse(json);
-            KeyHook = true;
-            try { var o = json == null ? null : JObject.Parse(json); if (o != null && o["keyHook"] != null && o["keyHook"].Type == JTokenType.Boolean) KeyHook = (bool)o["keyHook"]; } catch (Exception) { }
+            KeyHook = true; Shortcuts = true;
+            try { var o = json == null ? null : JObject.Parse(json); if (o != null && o["keyHook"] != null && o["keyHook"].Type == JTokenType.Boolean) KeyHook = (bool)o["keyHook"]; if (o != null && o["shortcuts"] != null && o["shortcuts"].Type == JTokenType.Boolean) Shortcuts = (bool)o["shortcuts"]; } catch (Exception) { }
         }
 
         public sealed class Snapshot

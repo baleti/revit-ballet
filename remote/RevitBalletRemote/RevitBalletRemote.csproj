@@ -23,6 +23,11 @@
     <Compile Include="..\..\commands\DataGrid\Wpf\GridTheme.cs" Link="Grid\GridTheme.cs" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="..\..\installer\KeyboardShortcuts\KeyboardShortcuts-custom.xml" LogicalName="KeyboardShortcuts.xml" />
+    <Reference Include="UIAutomationClient" />
+    <Reference Include="UIAutomationTypes" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\core\RevitBallet.Core.csproj" />
   </ItemGroup>
 </Project>
