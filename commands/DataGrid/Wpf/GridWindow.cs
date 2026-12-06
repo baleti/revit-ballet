@@ -83,7 +83,7 @@ namespace RevitBallet.Commands.GridUi
             EnsureRing();
             ringBorder.BorderBrush = brush;
             ringBorder.BorderThickness = new Thickness(ringT);
-            ringBorder.CornerRadius = new CornerRadius(8 + ringT);
+            ringBorder.CornerRadius = new CornerRadius(0);            // square, like the grid window itself
             ringThickness = ringT;
             if (!ring.IsVisible)
             {

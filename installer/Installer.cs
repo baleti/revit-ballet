@@ -231,6 +231,7 @@ namespace RevitBalletInstaller
                     Log(2, $"Deploying keyboard shortcuts for Revit {installation.Year}...");
                     if (chosenShortcutIds == null) DeployKeyboardShortcuts(installation, quietMode);
                     else ApplyChosenShortcuts(installation, quietMode);
+                    RemoveRetiredShortcuts(installation, quietMode);
                 }
 
                 Log(2, "Registering uninstaller...");

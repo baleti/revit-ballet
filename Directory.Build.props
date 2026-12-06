@@ -6,7 +6,7 @@
     <Authors>baleti</Authors>
     <Company>baleti</Company>
     <Copyright>Copyright (c) 2024-2026 baleti. MIT License.</Copyright>
-    <VersionPrefix>0.10.0</VersionPrefix>
+    <VersionPrefix>0.11.0</VersionPrefix>
     <!-- keep the product version free of the commit hash so it is identical across builds of the same release -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <NeutralLanguage>en</NeutralLanguage>
