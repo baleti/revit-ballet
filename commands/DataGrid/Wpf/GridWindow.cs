@@ -27,7 +27,7 @@ namespace RevitBallet.Commands.GridUi
         readonly TextBlock status, placeholder, close, historyButton;
         readonly Border searchBorder;
         bool framePending; Brush focusBrush;
-        Border statusBar, frame; TextBlock updateBadge; DispatcherTimer liveTimer; bool stale;
+        Border statusBar, frame, frame1, frame2; TextBlock updateBadge; DispatcherTimer liveTimer; bool stale;
         Popup acPopup; ListBox acList; int acStart; bool acSetting;
         readonly System.Windows.Controls.Grid body;       // holds the grid, and a second one when a side pane is added
         GridSession side; GridControl sideGrid; bool sideActive; string sideTitle = "";
@@ -69,9 +69,11 @@ namespace RevitBallet.Commands.GridUi
         void UpdateFrame()
         {
             if (frame == null) return;
-            if (framePending) { frame.BorderBrush = theme.Primary; frame.BorderThickness = new Thickness(3); }
-            else if (IsActive) { frame.BorderBrush = FocusBrush(); frame.BorderThickness = new Thickness(2); }
-            else { frame.BorderBrush = theme.Outline; frame.BorderThickness = new Thickness(1); }
+            // pending edits: all 3 px; focused: the outer 2 px in the accent colour; otherwise a 1 px hairline. The reserved space is always 3 px.
+            Brush outer = framePending ? theme.Primary : IsActive ? FocusBrush() : theme.Outline;
+            frame.BorderBrush = outer;
+            frame1.BorderBrush = framePending ? theme.Primary : IsActive ? FocusBrush() : Brushes.Transparent;
+            frame2.BorderBrush = framePending ? theme.Primary : Brushes.Transparent;
         }
 
         /// <summary>The Windows accent colour when it can be read, else the accent of the Revit theme.</summary>
@@ -252,7 +254,10 @@ namespace RevitBallet.Commands.GridUi
             System.Windows.Controls.Grid.SetRow(searchBorder, 0); System.Windows.Controls.Grid.SetRow(body, 1); System.Windows.Controls.Grid.SetRow(statusBar, 2);
             root.Children.Add(searchBorder); root.Children.Add(body); root.Children.Add(statusBar);
             WindowChrome.SetIsHitTestVisibleInChrome(searchBorder, true);
-            frame = new Border { BorderBrush = theme.Outline, BorderThickness = new Thickness(1), Background = theme.Surface, Child = root };
+            // three nested 1 px borders: the window always reserves 3 px at its outer edge, so the focus and pending colours never move the content
+            frame2 = new Border { BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1), Child = root };
+            frame1 = new Border { BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1), Child = frame2 };
+            frame = new Border { BorderBrush = theme.Outline, BorderThickness = new Thickness(1), Background = theme.Surface, Child = frame1 };
             Content = frame;
 
             debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
