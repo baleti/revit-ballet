@@ -21,6 +21,18 @@ namespace RevitBallet.Commands.Agent
         {
             var r = new EngineCompileResult();
             var name = (code ?? "").Trim();
+            if (name.StartsWith("postable:", StringComparison.Ordinal))
+            {
+                var pn = name.Substring(9);
+                PostableCommand pc;
+                if (!Enum.TryParse(pn, out pc) || RevitCommandId.LookupPostableCommandId(pc) == null)
+                {
+                    r.Diagnostics.Add(new EngineDiagnostic { Severity = "error", Id = "unknown_command", Message = "no Revit command named '" + pn + "' (GET /v1/postable lists them)" });
+                    return r;
+                }
+                r.Success = true; r.Compiled = pc;
+                return r;
+            }
             var type = CommandCatalog.Find(name);
             if (type == null)
             {
@@ -34,6 +46,13 @@ namespace RevitBallet.Commands.Agent
         public EngineRunResult Run(object compiled, EngineContext context)
         {
             var result = new EngineRunResult();
+            if (compiled is PostableCommand)
+            {
+                // Revit runs a posted command after the current one ends, so this returns at once; the command itself is not tracked.
+                try { ((UIApplication)context.UIApp).PostCommand(RevitCommandId.LookupPostableCommandId((PostableCommand)compiled)); result.Ok = true; result.Value = "posted"; }
+                catch (Exception ex) { result.ErrorKind = "runtime"; result.ErrorMessage = ex.GetType().Name + ": " + ex.Message; }
+                return result;
+            }
             var type = (Type)compiled;
             try
             {
@@ -58,6 +77,20 @@ namespace RevitBallet.Commands.Agent
                 result.ErrorKind = "runtime"; result.ErrorMessage = inner.GetType().Name + ": " + inner.Message; result.ErrorStack = inner.StackTrace;
             }
             return result;
+        }
+
+        private static System.Collections.Generic.IList<string> postable;
+
+        /// <summary>Revit's own commands that can be posted, by PostableCommand name (the list InvokeRevitCommand shows).</summary>
+        public static System.Collections.Generic.IList<string> PostableNames()
+        {
+            if (postable != null) return postable;
+            var list = new System.Collections.Generic.List<string>();
+            foreach (var n in Enum.GetNames(typeof(PostableCommand)))
+            {
+                try { PostableCommand pc; if (Enum.TryParse(n, out pc) && RevitCommandId.LookupPostableCommandId(pc) != null) list.Add(n); } catch { }
+            }
+            return postable = list;
         }
 
         public void ResetSession(EngineSession session) { }

@@ -63,7 +63,7 @@ namespace RevitBalletInstaller
                 }
             }
             using (var k = Registry.CurrentUser.CreateSubKey(RunKeyPath)) k.SetValue(RunValue, "\"" + ExePath + "\"");
-            log("remote picker installed in " + InstallDir + " (starts with Windows; hotkey Win+`, change it in %APPDATA%\\revit-ballet\\remote.json)");
+            log("remote picker installed in " + InstallDir + " (starts with Windows; keys: ` and Q` in Revit, Alt+` and Alt+Q anywhere, Win+` for every Revit; change them in %APPDATA%\\revit-ballet\\remote.json)");
             if (startNow)
             {
                 try { Process.Start(new ProcessStartInfo(ExePath) { UseShellExecute = false, WorkingDirectory = InstallDir }); log("remote picker started"); }
@@ -93,16 +93,16 @@ namespace RevitBalletInstaller
                 ClientSize = new Size(560, 270),
             })
             {
-                var title = new Label { Text = "Remote command picker", Font = new Font(SystemFonts.DialogFont.FontFamily, 12f, FontStyle.Bold), Left = 16, Top = 14, Width = 520, Height = 26 };
+                var title = new Label { Text = "Command launcher", Font = new Font(SystemFonts.DialogFont.FontFamily, 12f, FontStyle.Bold), Left = 16, Top = 14, Width = 520, Height = 26 };
                 var body = new Label
                 {
                     Left = 16, Top = 46, Width = 528, Height = 130,
-                    Text = "A small background program (tray icon) that lists Revit Ballet's commands from outside Revit and runs one in any Revit window: " +
-                           "on this computer, or on other computers you list in remote.json (reached with ssh).\r\n\r\n" +
-                           "Press Win + ` (backtick) to open it; the same query language as the grids in Revit. It starts with Windows for your account only, " +
-                           "opens no network port, and is removed by running this installer again with the box unchecked, or by uninstalling Revit Ballet.",
+                    Text = "A small background program (tray icon) that lists commands from outside Revit and runs one in Revit, so Revit itself stays light.\r\n\r\n" +
+                           "With Revit in focus: ` (the key left of 1) lists Revit's own commands, Q then ` lists Revit Ballet's. From anywhere: Alt + ` and Alt + Q. " +
+                           "Win + ` lists every Revit on this and other computers (remote.json). Same query language as the grids in Revit.\r\n\r\n" +
+                           "It starts with Windows for your account only and talks to Revit over 127.0.0.1 only. Remove it by running this installer again with the box unchecked.",
                 };
-                var box = new CheckBox { Text = "Install the remote command picker (Win + `)", Left = 16, Top = 190, Width = 520, Checked = installedNow };
+                var box = new CheckBox { Text = "Install the command launcher (` and Q` in Revit, Alt+` / Alt+Q anywhere)", Left = 16, Top = 190, Width = 520, Checked = installedNow };
                 var ok = new Button { Text = "Continue", Left = 440, Top = 228, Width = 104, Height = 30, DialogResult = DialogResult.OK };
                 form.Controls.AddRange(new Control[] { title, body, box, ok });
                 form.AcceptButton = ok;

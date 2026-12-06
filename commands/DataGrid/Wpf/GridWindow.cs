@@ -26,6 +26,8 @@ namespace RevitBallet.Commands.GridUi
         readonly TextBox search;
         readonly TextBlock status, placeholder, close, historyButton;
         readonly Border searchBorder;
+        readonly System.Windows.Controls.Grid body;       // holds the grid, and a second one when a side pane is added
+        GridSession side; GridControl sideGrid; bool sideActive; string sideTitle = "";
         readonly DispatcherTimer debounce;
         readonly string commandName;
         readonly bool debounceSearch;
@@ -114,8 +116,10 @@ namespace RevitBallet.Commands.GridUi
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            System.Windows.Controls.Grid.SetRow(searchBorder, 0); System.Windows.Controls.Grid.SetRow(grid, 1); System.Windows.Controls.Grid.SetRow(statusBar, 2);
-            root.Children.Add(searchBorder); root.Children.Add(grid); root.Children.Add(statusBar);
+            body = new System.Windows.Controls.Grid();
+            body.Children.Add(grid);
+            System.Windows.Controls.Grid.SetRow(searchBorder, 0); System.Windows.Controls.Grid.SetRow(body, 1); System.Windows.Controls.Grid.SetRow(statusBar, 2);
+            root.Children.Add(searchBorder); root.Children.Add(body); root.Children.Add(statusBar);
             WindowChrome.SetIsHitTestVisibleInChrome(searchBorder, true);
             Content = new Border { BorderBrush = theme.Outline, BorderThickness = new Thickness(1), Background = theme.Surface, Child = root };
 
@@ -142,6 +146,41 @@ namespace RevitBallet.Commands.GridUi
             RefreshStatus();
         }
 
+        // ------------------------------------------------------------------ side pane (the launcher's "commands | instances" window)
+
+        public GridSession SideSession { get { return side; } }
+
+        /// <summary>Extra text at the end of the bottom line (the launcher says there that a dialog blocks Revit).</summary>
+        public string Note { get { return note; } set { note = value ?? ""; RefreshStatus(); } }
+        string note = "";
+
+        /// <summary>Puts a second grid to the right of the first one. Tab goes search, left, right, search; the search box filters the left one only.
+        /// Enter and double click accept like in a single grid; the host reads <see cref="Session"/> and <see cref="SideSession"/>.</summary>
+        public void AddSidePane(GridSession sideSession, string title, double leftFraction = 0.68)
+        {
+            side = sideSession; sideTitle = title ?? "";
+            sideGrid = new GridControl(sideSession, theme);
+            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(leftFraction, GridUnitType.Star) });
+            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1) });
+            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - leftFraction, GridUnitType.Star) });
+            var line = new Border { Background = theme.Outline };
+            System.Windows.Controls.Grid.SetColumn(grid, 0); System.Windows.Controls.Grid.SetColumn(line, 1); System.Windows.Controls.Grid.SetColumn(sideGrid, 2);
+            body.Children.Add(line); body.Children.Add(sideGrid);
+            sideGrid.RowActivated += (r, c) => Accept();
+            sideGrid.PreviewMouseDown += (s, e) => SetActivePane(true);
+            grid.PreviewMouseDown += (s, e) => SetActivePane(false);
+            sideSession.Changed += RefreshStatus;
+            SetActivePane(false);
+            RefreshStatus();
+        }
+
+        void SetActivePane(bool right)
+        {
+            sideActive = right && side != null;
+            if (side == null) return;
+            grid.Opacity = sideActive ? 0.6 : 1.0; sideGrid.Opacity = sideActive ? 1.0 : 0.6;
+        }
+
         // ------------------------------------------------------------------ search
 
         void ApplySearch()
@@ -164,7 +203,7 @@ namespace RevitBallet.Commands.GridUi
         }
 
         public void FocusSearch() { Activate(); search.Focus(); Keyboard.Focus(search); }
-        public void FocusGrid() { grid.Focus(); Keyboard.Focus(grid); }
+        public void FocusGrid() { var g = sideActive && sideGrid != null ? sideGrid : grid; g.Focus(); Keyboard.Focus(g); }
 
         void ShowHistory()
         {
@@ -236,6 +275,8 @@ namespace RevitBallet.Commands.GridUi
             string pend = pending > 0 ? " (" + pending + " pending edits)" : "";
             Title = "Selected: " + selected + ", Filtered: " + session.RowCount + ", Total: " + session.TotalCount + edit + pend;
             status.Text = (string.IsNullOrWhiteSpace(commandName) ? "" : commandName + "   ") + "Selected " + selected + "   Filtered " + session.RowCount + "   Total " + session.TotalCount
+                + (note.Length > 0 ? "   " + note : "")
+                + (side != null ? "   " + sideTitle + " " + side.SelectedRowCount + " of " + side.TotalCount : "")
                 + (session.EditMode ? "   EDIT MODE" : "") + (pending > 0 ? "   " + pending + " pending" : "");
             status.Foreground = session.EditMode ? theme.Editable : theme.TextDim;
         }
@@ -275,7 +316,16 @@ namespace RevitBallet.Commands.GridUi
             if (historyPopup != null && historyPopup.IsOpen) return;
             Key k = e.Key == Key.System ? e.SystemKey : e.Key;
             var focus = search.IsKeyboardFocusWithin ? GridFocus.Search : GridFocus.Grid;
-            var res = session.HandleKey(Map(k), GridControl.ToMods(Keyboard.Modifiers), focus, DeleteHandler != null);
+            if (side != null && k == Key.Tab && Keyboard.Modifiers == ModifierKeys.None)
+            {
+                // search -> left -> right -> search
+                if (focus == GridFocus.Search) { SetActivePane(false); FocusGrid(); }
+                else if (!sideActive) { SetActivePane(true); FocusGrid(); }
+                else { SetActivePane(false); FocusSearch(); }
+                e.Handled = true; return;
+            }
+            var target = sideActive && focus == GridFocus.Grid ? side : session;
+            var res = target.HandleKey(Map(k), GridControl.ToMods(Keyboard.Modifiers), focus, DeleteHandler != null);
             if (!res.Handled) return;
             e.Handled = true;
             Execute(res);

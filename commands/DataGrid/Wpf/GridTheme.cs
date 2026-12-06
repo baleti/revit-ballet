@@ -49,6 +49,15 @@ namespace RevitBallet.Commands.GridUi
             }
         }
 
+        /// <summary>"dark" or "light": Revit's own UI theme (Revit 2024.1+ can be dark; earlier versions are always light).</summary>
+        public static string RevitThemeName() { return RevitUsesDarkTheme() ? "dark" : "light"; }
+
+        /// <summary>Revit's palette for a theme name ("dark" / anything else = light); used by programs outside Revit that read the theme from the agent.</summary>
+        public static GridTheme ForRevitTheme(string name) { return string.Equals(name, "dark", StringComparison.OrdinalIgnoreCase) ? RevitDark : RevitLight; }
+
+        /// <summary>The Windows "apps" theme as a palette: the Revit palettes, dark or light.</summary>
+        public static GridTheme ForWindows() { return WindowsUsesLightApps() ? RevitLight : RevitDark; }
+
         /// <summary>Revit 2024.1+ has a light and a dark UI theme (UIThemeManager.CurrentTheme); earlier versions are always light. Read by reflection so one build serves every year.</summary>
         static bool RevitUsesDarkTheme()
         {

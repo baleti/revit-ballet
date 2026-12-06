@@ -94,6 +94,8 @@ namespace RevitBallet.Commands.Agent
             public int RevitYear { get { return 2000 + fvi.FileMajorPart; } }
             public string RevitVersion { get { return fvi.FileVersion; } }
             public System.Collections.Generic.IList<CommandInfo> Commands { get { return CommandCatalog.List(); } }
+            public System.Collections.Generic.IList<string> PostableCommands { get { return CommandEngine.PostableNames(); } }
+            public string UiTheme { get { try { return RevitBallet.Commands.GridUi.GridTheme.RevitThemeName(); } catch { return "light"; } } }
             public string AuditDirectory { get { return PathHelper.EnsureRuntimeSubdirectoryExists(Path.Combine("agent", "jobs")); } }
         }
     }

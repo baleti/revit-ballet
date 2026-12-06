@@ -183,5 +183,41 @@ namespace RevitBallet.Agent.Tests
                 Assert.Equal("engine", (string)Json(body)["error"]["kind"]);
             }
         }
+
+        [Fact]
+        public void Postable_list_names_Revits_own_commands()
+        {
+            using (var rig = new Rig())
+            {
+                var (status, body) = rig.Http("GET", "/v1/postable");
+                Assert.Equal(200, status);
+                var j = Json(body);
+                Assert.Equal(2, (int)j["count"]);
+                Assert.Equal(new[] { "Undo", "Redo" }, ((JArray)j["commands"]).Select(c => (string)c["name"]).ToArray());
+            }
+        }
+
+        [Fact]
+        public void Postable_invoke_makes_a_command_job_with_the_postable_prefix()
+        {
+            using (var rig = new Rig())
+            {
+                var (status, body) = rig.Http("POST", "/v1/postable/undo/invoke", "{\"wait\":5000}");      // matched case-insensitively
+                Assert.Equal(200, status);
+                Assert.Equal("done", (string)Json(body)["state"]);
+                Assert.Equal("postable:Undo", rig.Command.RunLog.Single());
+            }
+        }
+
+        [Fact]
+        public void Postable_invoke_of_an_unknown_name_is_404()
+        {
+            using (var rig = new Rig())
+            {
+                var (status, body) = rig.Http("POST", "/v1/postable/NoSuchThing/invoke");
+                Assert.Equal(404, status);
+                Assert.Equal("not_found", (string)Json(body)["error"]["kind"]);
+            }
+        }
     }
 }

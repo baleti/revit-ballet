@@ -3,6 +3,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net48</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>RevitBalletRemote</AssemblyName>
     <RootNamespace>RevitBalletRemote</RootNamespace>
@@ -15,6 +16,12 @@
     <ApplicationIcon>..\..\installer\revit-ballet-logo.ico</ApplicationIcon>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
+  <!-- The launcher draws its lists with the very same grid as the DataGrid in Revit: the sources are shared, not copied. -->
+  <ItemGroup>
+    <Compile Include="..\..\commands\DataGrid\Wpf\GridControl.cs" Link="Grid\GridControl.cs" />
+    <Compile Include="..\..\commands\DataGrid\Wpf\GridWindow.cs" Link="Grid\GridWindow.cs" />
+    <Compile Include="..\..\commands\DataGrid\Wpf\GridTheme.cs" Link="Grid\GridTheme.cs" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\core\RevitBallet.Core.csproj" />
   </ItemGroup>

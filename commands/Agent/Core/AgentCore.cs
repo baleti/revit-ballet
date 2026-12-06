@@ -49,6 +49,7 @@ namespace RevitBallet.Commands.Agent
 
         /// <summary>The commands the "command" engine can run (GET /v1/commands).</summary>
         public IList<CommandInfo> Commands { get { return env.Commands ?? new List<CommandInfo>(); } }
+        public IList<string> PostableCommands { get { return env.PostableCommands ?? new List<string>(); } }
 
         public AgentCore(IUiBridge ui, IAgentEnvironment env, IEngineSource source)
         {
@@ -239,7 +240,7 @@ namespace RevitBallet.Commands.Agent
                 ["revit"] = new JObject { ["year"] = env.RevitYear, ["version"] = env.RevitVersion },
                 ["session"] = new JObject { ["id"] = sessionId, ["pid"] = int.TryParse(sessionId, out var pid) ? pid : 0, ["port"] = port },
                 // idle: nothing running; busy: a job (or other work) is running; modal: a dialog is open; unresponsive: message pump hung
-                ["ui"] = new JObject { ["responsive"] = responsive, ["modalDialog"] = dialog == null ? null : dialog.ToJson(dlgSince), ["state"] = !responsive ? "unresponsive" : dialog != null ? "modal" : running != null ? "busy" : "idle" },
+                ["ui"] = new JObject { ["responsive"] = responsive, ["modalDialog"] = dialog == null ? null : dialog.ToJson(dlgSince), ["theme"] = env.UiTheme, ["state"] = !responsive ? "unresponsive" : dialog != null ? "modal" : running != null ? "busy" : "idle" },
                 ["queue"] = new JObject { ["queued"] = queued, ["running"] = running?.Id, ["oldestQueuedMs"] = Math.Round(oldest) },
                 ["engines"] = engArr,
             };

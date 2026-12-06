@@ -16,6 +16,8 @@ namespace RevitBalletRemote
         private static string CachePath { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "revit-ballet", "remote-rows.json"); } }
 
         public RemoteConfig Config { get; private set; }
+        /// <summary>"keyHook": false in remote.json turns the Revit-focus keys (` and Q`) off; the Alt hotkeys and Win+` stay.</summary>
+        public bool KeyHook { get; private set; }
 
         public RemoteService() { Reload(); }
 
@@ -24,6 +26,8 @@ namespace RevitBalletRemote
             string json = null;
             try { if (File.Exists(ConfigPath)) json = File.ReadAllText(ConfigPath); } catch (Exception) { }
             Config = RemoteConfig.Parse(json);
+            KeyHook = true;
+            try { var o = json == null ? null : JObject.Parse(json); if (o != null && o["keyHook"] != null && o["keyHook"].Type == JTokenType.Boolean) KeyHook = (bool)o["keyHook"]; } catch (Exception) { }
         }
 
         public sealed class Snapshot

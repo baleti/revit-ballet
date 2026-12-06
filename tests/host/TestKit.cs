@@ -111,6 +111,8 @@ namespace RevitBallet.Agent.Tests
         public volatile bool Hung;
         public int Raises;
         public string AuditDirectory { get; set; }
+        public string UiTheme { get; set; } = "light";
+        public IList<string> PostableCommands { get; set; } = new List<string> { "Undo", "Redo" };
         public IList<CommandInfo> Commands { get; set; } = new List<CommandInfo>
         {
             new CommandInfo { Name = "DeselectRandomly", DisplayName = "Deselect Randomly", Input = "Any" },

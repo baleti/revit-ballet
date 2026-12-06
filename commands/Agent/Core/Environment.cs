@@ -76,6 +76,10 @@ namespace RevitBallet.Commands.Agent
         string AuditDirectory { get; }
         /// <summary>The commands that can be run through the "command" engine (empty when the host has none).</summary>
         System.Collections.Generic.IList<CommandInfo> Commands { get; }
+        /// <summary>Names of Revit's own commands that can be posted (PostableCommand); empty when the host has none.</summary>
+        System.Collections.Generic.IList<string> PostableCommands { get; }
+        /// <summary>"dark" or "light": the UI theme of the application, so tools outside it can match it.</summary>
+        string UiTheme { get; }
     }
 
     /// <summary>Where the engines come from (in Revit: manifests under engines/, loaded on first use).</summary>

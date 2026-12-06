@@ -958,13 +958,16 @@ namespace RevitBalletInstaller
                     });
                 }
 
-                if (_hotReload)
+                // A hot-reload folder left by an earlier --hot-reload install would silently shadow this install (Revit loads from it first):
+                // when one exists for this year, refresh it too, even without --hot-reload.
+                string existingHotReloadDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    "revit-ballet", "hot-reload", installation.Year.ToString());
+                if (_hotReload || Directory.Exists(existingHotReloadDir))
                 {
                     try
                     {
-                        string hotReloadDir = Path.Combine(
-                            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                            "revit-ballet", "hot-reload", installation.Year.ToString());
+                        string hotReloadDir = existingHotReloadDir;
                         Directory.CreateDirectory(hotReloadDir);
                         ExtractResource(dllResource, Path.Combine(hotReloadDir, "revit-ballet.dll"));
                         ExtractDependencies(installation.Year, hotReloadDir, includeEngines: false);

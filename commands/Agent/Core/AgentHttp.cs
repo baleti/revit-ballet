@@ -79,6 +79,13 @@ namespace RevitBallet.Commands.Agent
                     var list = core.Commands;
                     await Json(stream, 200, new JObject { ["count"] = list.Count, ["commands"] = new JArray(list.Select(c => (JToken)c.ToJson())) }); return;
                 }
+                if (seg.Length == 2 && seg[1] == "postable" && method == "GET")
+                {
+                    var names = core.PostableCommands;
+                    await Json(stream, 200, new JObject { ["count"] = names.Count, ["commands"] = new JArray(names.Select(n => (JToken)new JObject { ["name"] = n })) }); return;
+                }
+                if (seg.Length == 4 && seg[1] == "postable" && seg[3] == "invoke" && method == "POST")
+                { await InvokeCommand(core, stream, "postable:" + Uri.UnescapeDataString(seg[2]), body, client); return; }
                 if (seg.Length == 4 && seg[1] == "commands" && seg[3] == "invoke" && method == "POST")
                 { await InvokeCommand(core, stream, Uri.UnescapeDataString(seg[2]), body, client); return; }
 
@@ -143,9 +150,21 @@ namespace RevitBallet.Commands.Agent
                 try { req = JObject.Parse(body); }
                 catch (Exception) { throw new AgentException(400, "bad_request", "body must be empty or a JSON object"); }
             }
-            var cmd = core.Commands.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
-            if (cmd == null) throw new AgentException(404, "not_found", "unknown command '" + name + "'");
-            var job = core.Submit("command", cmd.Name, (int?)req["timeoutMs"] ?? AgentCore.MaxTimeoutMs, null, client, (string)req["requestId"], ParsePolicy(req["dialogPolicy"]));
+            string jobCode;
+            if (name.StartsWith("postable:", StringComparison.Ordinal))
+            {
+                string pn = name.Substring(9);
+                jobCode = core.PostableCommands.FirstOrDefault(c => string.Equals(c, pn, StringComparison.OrdinalIgnoreCase));
+                if (jobCode == null) throw new AgentException(404, "not_found", "unknown Revit command '" + pn + "' (GET /v1/postable lists them)");
+                jobCode = "postable:" + jobCode;
+            }
+            else
+            {
+                var cmd = core.Commands.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
+                if (cmd == null) throw new AgentException(404, "not_found", "unknown command '" + name + "'");
+                jobCode = cmd.Name;
+            }
+            var job = core.Submit("command", jobCode, (int?)req["timeoutMs"] ?? AgentCore.MaxTimeoutMs, null, client, (string)req["requestId"], ParsePolicy(req["dialogPolicy"]));
             int wait = (int?)req["wait"] ?? 0;
             if (wait > 0) await Task.Run(() => core.WaitFinal(job, wait));
             await Json(stream, job.Done.IsSet ? 200 : 202, job.ToJson());
