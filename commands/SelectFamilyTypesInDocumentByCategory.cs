@@ -28,25 +28,51 @@ namespace RevitBallet.Commands
              *    one Dictionary-row per distinct category.
              * -----------------------------------------------------------------*/
 
-            List<ElementType> allElementTypes = new FilteredElementCollector(doc)
-                                                .OfClass(typeof(ElementType))
-                                                .Cast<ElementType>()
-                                                .ToList();
+            // The type rows (cached; rebuilt when a type or family changed or elements were added or deleted).
+            // Kept in collector order so the category grid lists categories as before. Rows hold ids and strings only.
+            var allTypeRows = ModelCache.GetOrBuild(doc, "typesByCategory", CacheKind.Types, () =>
+            {
+                var rows = new List<Dictionary<string, object>>();
+                foreach (ElementType et in new FilteredElementCollector(doc).OfClass(typeof(ElementType)).Cast<ElementType>())
+                {
+                    Category cat = et.Category;
+                    if (cat == null) continue;
+
+                    string familyName;
+                    if (et is FamilySymbol fs)
+                    {
+                        familyName = fs.Family.Name;               // loaded family type
+                    }
+                    else
+                    {
+                        Parameter p = et.get_Parameter(BuiltInParameter.SYMBOL_FAMILY_NAME_PARAM);
+                        familyName = (!string.IsNullOrEmpty(p?.AsString())) ? p.AsString() : "System Type";
+                    }
+
+                    rows.Add(new Dictionary<string, object>
+                    {
+                        { "Type Name",        et.Name },
+                        { "Family",           familyName },
+                        { "Category",         cat.Name },
+                        { "CategoryId",       cat.Id },
+                        { "ElementIdObject",  et.Id }
+                    });
+                }
+                return new CachedList { Rows = rows, Columns = new List<string> { "Type Name", "Family", "Category" } };
+            }).Rows;
 
             var categoryRows = new List<Dictionary<string, object>>();
-            var seenIds      = new HashSet<int>();
+            var seenIds      = new HashSet<ElementId>();
 
-            foreach (ElementType et in allElementTypes)
+            foreach (var row in allTypeRows)
             {
-                Category cat = et.Category;
-                if (cat == null) continue;
-
-                if (seenIds.Add((int)cat.Id.AsLong()))          // only once per category
+                var catId = (ElementId)row["CategoryId"];
+                if (seenIds.Add(catId))                         // only once per category
                 {
                     categoryRows.Add(new Dictionary<string, object>
                     {
-                        { "Id",   cat.Id },                      // keep the ElementId!
-                        { "Name", cat.Name }
+                        { "Id",   catId },                       // keep the ElementId!
+                        { "Name", (string)row["Category"] }
                     });
                 }
             }
@@ -73,13 +99,11 @@ namespace RevitBallet.Commands
                     .Select(r => (ElementId)r["Id"])
                     .ToHashSet();
 
-            List<ElementType> filteredTypes =
-                allElementTypes
-                    .Where(t => t.Category != null &&
-                                allowedCategoryIds.Contains(t.Category.Id))
-                    .ToList();
+            var typeRows = allTypeRows
+                .Where(r => allowedCategoryIds.Contains((ElementId)r["CategoryId"]))
+                .ToList();
 
-            if (filteredTypes.Count == 0)
+            if (typeRows.Count == 0)
             {
                 TaskDialog.Show("Select Types",
                                 "No family or system types exist for the selected categories.");
@@ -87,50 +111,8 @@ namespace RevitBallet.Commands
             }
 
             /* ------------------------------------------------------------------
-             * 3. Build the rows for the second DataGrid (Type | Family | Category)
-             *    and keep a map so we can retrieve the ElementId later.
-             * -----------------------------------------------------------------*/
-
-            var typeRows      = new List<Dictionary<string, object>>();
-            var keyToElemType = new Dictionary<string, ElementType>();
-
-            foreach (ElementType et in filteredTypes)
-            {
-                string familyName;
-                string categoryName = et.Category?.Name ?? "N/A";
-
-                if (et is FamilySymbol fs)
-                {
-                    familyName = fs.Family.Name;               // loaded family type
-                }
-                else
-                {
-                    Parameter p = et.get_Parameter(
-                        BuiltInParameter.SYMBOL_FAMILY_NAME_PARAM);
-                    familyName = (!string.IsNullOrEmpty(p?.AsString()))
-                                 ? p.AsString()
-                                 : "System Type";
-                }
-
-                var row = new Dictionary<string, object>
-                {
-                    { "Type Name", et.Name },
-                    { "Family",    familyName },
-                    { "Category",  categoryName }
-                };
-                typeRows.Add(row);
-
-                // Unique key = Family:Type  (add suffix if duplicate)
-                string key = $"{familyName}:{et.Name}";
-                int    i   = 1;
-                while (keyToElemType.ContainsKey(key))
-                    key = $"{familyName}:{et.Name}_{i++}";
-
-                keyToElemType[key] = et;
-            }
-
-            /* ------------------------------------------------------------------
-             * 4. Show the family-/system-type grid.
+             * 3. Show the family-/system-type grid (Type | Family | Category).
+             *    Rows carry the ElementId of their type.
              * -----------------------------------------------------------------*/
 
             var typeColumns = new List<string> { "Type Name", "Family", "Category" };
@@ -147,15 +129,8 @@ namespace RevitBallet.Commands
              * 5. Convert the selected rows into ElementIds and select them.
              * -----------------------------------------------------------------*/
             List<ElementId> idsToSelect = selectedTypeRows
-                .Select(r =>
-                {
-                    string key = $"{r["Family"]}:{r["Type Name"]}";
-                    if (!keyToElemType.ContainsKey(key))
-                        key = keyToElemType.Keys.FirstOrDefault(
-                                  k => k.StartsWith($"{r["Family"]}:{r["Type Name"]}"));
-                    return key != null ? keyToElemType[key].Id : null;
-                })
-                .Where(id => id != null)
+                .Where(r => r.ContainsKey("ElementIdObject") && r["ElementIdObject"] is ElementId)
+                .Select(r => (ElementId)r["ElementIdObject"])
                 .ToList();
 
             uidoc.SetSelectionIds(idsToSelect);

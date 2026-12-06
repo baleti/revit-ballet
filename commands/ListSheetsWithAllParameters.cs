@@ -20,54 +20,49 @@ public class ListSheetsWithAllParameters : IExternalCommand
         UIDocument uiDoc = uiApp.ActiveUIDocument;
         Document doc = uiDoc.Document;
 
-        // Collect all sheets in the project
-        IList<ViewSheet> sheets = new FilteredElementCollector(doc)
-            .OfClass(typeof(ViewSheet))
-            .Cast<ViewSheet>()
-            .ToList();
+        // All sheets with all their parameters (cached against Views, which also tracks revisions because
+        // sheet parameters such as the current revision come from them). Rows keep the sheet's ElementId.
+        var cached = ModelCache.GetOrBuild(doc, "sheetsAllParameters", CacheKind.Views, () =>
+        {
+            var rows = new List<Dictionary<string, object>>();
+            HashSet<string> uniqueParameterNames = new HashSet<string>();
 
-        if (sheets.Count == 0)
+            foreach (ViewSheet sheet in new FilteredElementCollector(doc).OfClass(typeof(ViewSheet)).Cast<ViewSheet>())
+            {
+                Dictionary<string, object> sheetData = new Dictionary<string, object>();
+
+                // Add basic info like Title and Sheet Number
+                sheetData.Add("Sheet Title", sheet.Title);
+                sheetData.Add("Sheet Number", sheet.SheetNumber);
+                sheetData.Add("ElementIdObject", sheet.Id);
+
+                // Iterate over all parameters for each sheet and add them to the dictionary
+                foreach (Parameter param in sheet.Parameters)
+                {
+                    string paramName = param.Definition.Name;
+                    if (!sheetData.ContainsKey(paramName)) // Avoid duplicates
+                    {
+                        sheetData[paramName] = GetParameterValue(param);
+                        uniqueParameterNames.Add(paramName);
+                    }
+                }
+
+                rows.Add(sheetData);
+            }
+
+            // Display all unique parameter names as column headers in the DataGrid
+            List<string> props = new List<string> { "Sheet Title", "Sheet Number" };
+            props.AddRange(uniqueParameterNames);
+            return new CachedList { Rows = rows, Columns = props };
+        });
+        List<Dictionary<string, object>> sheetEntries = cached.Rows;
+        List<string> sheetProperties = cached.Columns;
+
+        if (sheetEntries.Count == 0)
         {
             TaskDialog.Show("Sheets", "No sheets found in the project.");
             return Result.Cancelled;
         }
-
-        // Create a dictionary to map sheets to their entries
-        Dictionary<string, ViewSheet> sheetMap = new Dictionary<string, ViewSheet>();
-        List<Dictionary<string, object>> sheetEntries = new List<Dictionary<string, object>>();
-
-        // Collect all unique parameter names across all sheets
-        HashSet<string> uniqueParameterNames = new HashSet<string>();
-
-        foreach (var sheet in sheets)
-        {
-            Dictionary<string, object> sheetData = new Dictionary<string, object>();
-
-            // Add basic info like Title and Sheet Number
-            sheetData.Add("Sheet Title", sheet.Title);
-            sheetData.Add("Sheet Number", sheet.SheetNumber);
-
-            // Create a unique key for each sheet (e.g., "SheetNumber|SheetTitle") for easy lookup later
-            string sheetKey = sheet.SheetNumber + "|" + sheet.Title;
-            sheetMap.Add(sheetKey, sheet); // Map the unique key to the actual ViewSheet object
-
-            // Iterate over all parameters for each sheet and add them to the dictionary
-            foreach (Parameter param in sheet.Parameters)
-            {
-                string paramName = param.Definition.Name;
-                if (!sheetData.ContainsKey(paramName)) // Avoid duplicates
-                {
-                    sheetData[paramName] = GetParameterValue(param);
-                    uniqueParameterNames.Add(paramName);
-                }
-            }
-
-            sheetEntries.Add(sheetData);
-        }
-
-        // Convert HashSet to List to display all unique parameter names as column headers in the DataGrid
-        List<string> sheetProperties = new List<string> { "Sheet Title", "Sheet Number" };
-        sheetProperties.AddRange(uniqueParameterNames);
 
         // Display the DataGrid and let the user select one or more sheets
         List<Dictionary<string, object>> selectedSheets = CustomGUIs.DataGrid(sheetEntries, sheetProperties, false);
@@ -80,18 +75,12 @@ public class ListSheetsWithAllParameters : IExternalCommand
         // Open the selected sheets
         foreach (var selectedSheetEntry in selectedSheets)
         {
-            // Build the same unique key from the selected sheet's title and number
-            string selectedSheetKey = selectedSheetEntry["Sheet Number"].ToString() + "|" + selectedSheetEntry["Sheet Title"].ToString();
+            // Use the stored id to retrieve the actual ViewSheet
+            ViewSheet selectedSheet = doc.GetElement((ElementId)selectedSheetEntry["ElementIdObject"]) as ViewSheet;
 
-            // Use the key to retrieve the actual ViewSheet from the map
-            if (sheetMap.ContainsKey(selectedSheetKey))
+            if (selectedSheet != null)
             {
-                ViewSheet selectedSheet = sheetMap[selectedSheetKey];
-
-                if (selectedSheet != null)
-                {
-                    uiDoc.ActiveView = selectedSheet;
-                }
+                uiDoc.ActiveView = selectedSheet;
             }
         }
 

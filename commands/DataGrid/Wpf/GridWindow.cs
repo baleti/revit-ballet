@@ -27,7 +27,7 @@ namespace RevitBallet.Commands.GridUi
         readonly TextBlock status, placeholder, close, historyButton;
         readonly Border searchBorder;
         bool framePending; Brush focusBrush;
-        Border statusBar, frame; int grown; double grownW, grownH; TextBlock updateBadge; DispatcherTimer liveTimer; bool stale;
+        Border statusBar, frame;  TextBlock updateBadge; DispatcherTimer liveTimer; bool stale;
         Popup acPopup; ListBox acList; int acStart; bool acSetting;
         readonly System.Windows.Controls.Grid body;       // holds the grid, and a second one when a side pane is added
         GridSession side; GridControl sideGrid; bool sideActive; string sideTitle = "";
@@ -65,43 +65,92 @@ namespace RevitBallet.Commands.GridUi
             stale = true; updateBadge.Visibility = Visibility.Visible;
         }
 
-        /// <summary>Window border: thick accent while pending edits wait, a slightly thicker one in the system accent colour while the window has focus (as tiling window managers do), a hairline otherwise.</summary>
+        /// <summary>Window border: a 1 px hairline inside the window; while the window has focus (or edits are pending) an extra accent ring of 1 px (3 px: 2) is drawn OUTSIDE it by a separate transparent click-through window that follows the grid. The grid itself never resizes, so nothing flickers or shifts.</summary>
         void UpdateFrame()
         {
-            if (frame == null) return;
-            // Pending edits: a 3 px accent border; focused: 2 px in the accent colour; otherwise a 1 px hairline. The window grows outward by the
-            // extra width while the border is thicker and shrinks back after, so the content never moves (the border sits outside the normal frame).
-            bool focused = IsForeground() || IsActive;
-            int t = framePending ? 3 : focused ? 2 : 1;
-            if (WindowState != WindowState.Normal || !IsLoaded) t = 1;
-            frame.BorderBrush = framePending ? theme.Primary : focused ? FocusBrush() : theme.Outline;
-            // Someone else (the placement code, the user resizing) changed the size since we grew: the current size is the base, nothing to undo.
-            if (grown > 0 && (Width != grownW || Height != grownH)) grown = 0;
-            int d = (t - 1) - grown;
-            frame.BorderThickness = new Thickness(t);
-            if (d != 0)
+            // Runs from window events and a timer on Revit's UI thread: nothing may escape, an unhandled exception there is a fatal Revit error.
+            try
             {
-                GrowBy(d);
-                grown = t - 1; grownW = Width; grownH = Height;
+            if (frame == null) return;
+            bool focused = IsForeground() || IsActive;
+            int total = framePending ? 3 : focused ? 2 : 1;
+            if (WindowState != WindowState.Normal || !IsLoaded) total = 1;
+            var brush = framePending ? theme.Primary : focused ? FocusBrush() : theme.Outline;
+            frame.BorderThickness = new Thickness(1);
+            frame.BorderBrush = brush;
+            int ringT = total - 1;
+            if (ringT <= 0) { if (ring != null && ring.IsVisible) ring.Hide(); return; }
+            EnsureRing();
+            ringBorder.BorderBrush = brush;
+            ringBorder.BorderThickness = new Thickness(ringT);
+            ringBorder.CornerRadius = new CornerRadius(8 + ringT);
+            ringThickness = ringT;
+            if (!ring.IsVisible)
+            {
+                ring.WindowStartupLocation = WindowStartupLocation.Manual;       // already in place when it first appears
+                ring.Left = Left - ringT; ring.Top = Top - ringT; ring.Width = ActualWidth + 2 * ringT; ring.Height = ActualHeight + 2 * ringT;
+                ring.Show();
             }
+            PlaceRing();
+                    }
+            catch (Exception ex) { Log.Info("DataGrid", "UpdateFrame failed: " + ex.GetType().Name + ": " + ex.Message); }
         }
 
+        Window ring; Border ringBorder; int ringThickness;
+
+        void EnsureRing()
+        {
+            if (ring != null) return;
+            ringBorder = new Border { Background = System.Windows.Media.Brushes.Transparent, IsHitTestVisible = false };
+            ring = new Window
+            {
+                WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, AllowsTransparency = true,
+                Background = System.Windows.Media.Brushes.Transparent, ShowInTaskbar = false, ShowActivated = false,
+                Owner = this, Content = ringBorder, Focusable = false, IsHitTestVisible = false,
+            };
+            ring.SourceInitialized += (s, e) =>
+            {
+                var h = new WindowInteropHelper(ring).Handle;
+                const int GWL_EXSTYLE = -20; const int WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000;
+                SetWindowLong(h, GWL_EXSTYLE, GetWindowLong(h, GWL_EXSTYLE) | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+            };
+            LocationChanged += (s, e) => PlaceRing();
+            SizeChanged += (s, e) => PlaceRing();
+            StateChanged += (s, e) => UpdateFrame();
+            Closing += (s, e) => CloseRing();
+        }
+
+        void CloseRing()
+        {
+            var r = ring; ring = null;
+            if (r == null) return;
+            try { r.Owner = null; r.Close(); }
+            catch (Exception ex) { Log.Info("DataGrid", "ring close failed: " + ex.GetType().Name + ": " + ex.Message); }
+        }
+
+        void PlaceRing()
+        {
+            try { PlaceRingCore(); } catch (Exception ex) { Log.Info("DataGrid", "PlaceRing failed: " + ex.GetType().Name + ": " + ex.Message); }
+        }
+
+        void PlaceRingCore()
+        {
+            if (ring == null || !ring.IsVisible) return;
+            var gh = new WindowInteropHelper(this).Handle; var rh = new WindowInteropHelper(ring).Handle;
+            RECT r;
+            if (gh == IntPtr.Zero || rh == IntPtr.Zero || !GetWindowRect(gh, out r)) return;
+            double scale = 1; var src = PresentationSource.FromVisual(this);
+            if (src != null && src.CompositionTarget != null) scale = src.CompositionTarget.TransformToDevice.M11;
+            int d = (int)Math.Round(ringThickness * scale);
+            const uint NOZORDER = 0x4, NOACTIVATE = 0x10;
+            SetWindowPos(rh, IntPtr.Zero, r.L - d, r.T - d, (r.R - r.L) + 2 * d, (r.B - r.T) + 2 * d, NOZORDER | NOACTIVATE);
+        }
+
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+        [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
         [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
         [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
         [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
-
-        /// <summary>Moves and resizes the window in ONE call (position and size together). Setting Left, Top, Width and Height one by one made four separate resizes and the window flickered.</summary>
-        void GrowBy(int dips)
-        {
-            var h = new WindowInteropHelper(this).Handle;
-            RECT r;
-            if (h == IntPtr.Zero || !GetWindowRect(h, out r)) { Left -= dips; Top -= dips; Width += 2 * dips; Height += 2 * dips; return; }
-            double scale = 1; var src = PresentationSource.FromVisual(this);
-            if (src != null && src.CompositionTarget != null) scale = src.CompositionTarget.TransformToDevice.M11;
-            int d = (int)Math.Round(dips * scale);
-            const uint NOZORDER = 0x4, NOACTIVATE = 0x10, NOSENDCHANGING = 0x400;
-            SetWindowPos(h, IntPtr.Zero, r.L - d, r.T - d, (r.R - r.L) + 2 * d, (r.B - r.T) + 2 * d, NOZORDER | NOACTIVATE | NOSENDCHANGING);
-        }
 
         [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
         DispatcherTimer focusPoll; bool lastFocused;
@@ -117,7 +166,7 @@ namespace RevitBallet.Commands.GridUi
         {
             if (focusPoll != null) return;
             focusPoll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
-            focusPoll.Tick += (s, e) => { bool f = IsForeground(); if (f != lastFocused) { lastFocused = f; UpdateFrame(); } };
+            focusPoll.Tick += (s, e) => { try { bool f = IsForeground(); if (f != lastFocused) { lastFocused = f; UpdateFrame(); } } catch (Exception) { } };
             focusPoll.Start();
             Closed += (s, e) => focusPoll.Stop();
         }
@@ -785,7 +834,7 @@ namespace RevitBallet.Commands.GridUi
             Top = waT + (waH - h) / 2;
             originalBounds = new Rect(Left, Top, Width, Height);
             screenState = span ? System.Windows.Forms.Screen.AllScreens.Length : 0;
-            grown = 0; UpdateFrame();          // the placement set the base bounds: grow outward again from there if the window is focused
+            UpdateFrame();
         }
 
         void CycleScreens()

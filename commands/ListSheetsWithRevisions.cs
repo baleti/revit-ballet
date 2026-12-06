@@ -20,22 +20,24 @@ public class ListSheetsWithRevisions : IExternalCommand
         try
         {
             // Step 1: Display sheets for selection
-            var allSheets = new FilteredElementCollector(doc)
-                .OfClass(typeof(ViewSheet))
-                .Cast<ViewSheet>()
-                .OrderBy(s => s.SheetNumber);
-
-            var sheetEntries = new List<Dictionary<string, object>>();
-            
-            foreach (var sheet in allSheets)
+            // (cached against Views; the revision text of step 2 is read live from the selected sheets)
+            var sheetEntries = ModelCache.GetOrBuild(doc, "sheetList", CacheKind.Views, () =>
             {
-                sheetEntries.Add(new Dictionary<string, object>
+                var rows = new List<Dictionary<string, object>>();
+                foreach (var sheet in new FilteredElementCollector(doc)
+                    .OfClass(typeof(ViewSheet))
+                    .Cast<ViewSheet>()
+                    .OrderBy(s => s.SheetNumber))
                 {
-                    { "Sheet Number", sheet.SheetNumber },
-                    { "Sheet Name", sheet.Name },
-                    { "Id", sheet.Id }
-                });
-            }
+                    rows.Add(new Dictionary<string, object>
+                    {
+                        { "Sheet Number", sheet.SheetNumber },
+                        { "Sheet Name", sheet.Name },
+                        { "Id", sheet.Id }
+                    });
+                }
+                return new CachedList { Rows = rows, Columns = new List<string> { "Sheet Number", "Sheet Name" } };
+            }).Rows;
 
             if (sheetEntries.Count == 0)
             {

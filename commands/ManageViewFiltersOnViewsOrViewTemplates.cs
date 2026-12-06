@@ -329,20 +329,25 @@ namespace RevitBallet.Commands
             return Result.Failed;
          }
 
-         // Get all project filters.
-         FilteredElementCollector collector = new FilteredElementCollector(doc);
-         List<ParameterFilterElement> projectFilters = collector
-            .OfClass(typeof(ParameterFilterElement))
-            .Cast<ParameterFilterElement>()
-            .ToList();
-         if (projectFilters.Count == 0)
+         // All project filters with their first rule (cached; rebuilt when a filter, a parameter or another catalogue element changed).
+         List<Dictionary<string, object>> gridEntries = ModelCache.GetOrBuild(doc, "projectFilterRules", CacheKind.Catalog, () =>
+         {
+            List<ParameterFilterElement> projectFilters = new FilteredElementCollector(doc)
+               .OfClass(typeof(ParameterFilterElement))
+               .Cast<ParameterFilterElement>()
+               .ToList();
+            return new CachedList
+            {
+               Rows = FilterCommandHelper.BuildFilterGridEntries(doc, projectFilters),
+               Columns = new List<string> { "Name", "Id", "Rule Category", "Rule Subject", "Rule Verb", "Rule Value" }
+            };
+         }).Rows;
+         if (gridEntries.Count == 0)
          {
             TaskDialog.Show("Error", "No project filters available.");
             return Result.Failed;
          }
 
-         // Build grid entries (with extra rule details).
-         List<Dictionary<string, object>> gridEntries = FilterCommandHelper.BuildFilterGridEntries(doc, projectFilters);
          List<string> propertyNames = new List<string> { "Name", "Id", "Rule Category", "Rule Subject", "Rule Verb", "Rule Value" };
 
          // Show a DataGrid for filter selection (using your helper).

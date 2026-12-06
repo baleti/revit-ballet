@@ -19,20 +19,20 @@ public class SelectLinkedModels : IExternalCommand
         UIDocument uidoc = uiApp.ActiveUIDocument;
         Document doc = uidoc.Document;
 
-        // Get a list of linked models
-        List<RevitLinkInstance> linkedInstances = new FilteredElementCollector(doc)
-            .OfClass(typeof(RevitLinkInstance))
-            .Cast<RevitLinkInstance>()
-            .ToList();
+        // The link instances (cached). Rows keep the ElementId of the instance.
+        List<Dictionary<string, object>> items = ModelCache.GetOrBuild(doc, "linkInstances", CacheKind.Catalog, () =>
+        {
+            var rows = new List<Dictionary<string, object>>();
+            foreach (RevitLinkInstance link in new FilteredElementCollector(doc).OfClass(typeof(RevitLinkInstance)).Cast<RevitLinkInstance>())
+                rows.Add(new Dictionary<string, object> { { "Name", link.Name }, { "ElementIdObject", link.Id } });
+            return new CachedList { Rows = rows, Columns = new List<string> { "Name" } };
+        }).Rows;
 
         var propertyNames = new List<string> { "Name" };
-        //Create a new DataGridView
-        var itemDicts = CustomGUIs.ConvertToDataGridFormat(linkedInstances, propertyNames);
-        var selectedDicts = CustomGUIs.DataGrid(itemDicts, propertyNames, false);
-        List<RevitLinkInstance> selectedCategories = CustomGUIs.ExtractOriginalObjects<RevitLinkInstance>(selectedDicts);
+        var selectedDicts = CustomGUIs.DataGrid(items, propertyNames, false);
 
         // Select the linked models
-        List<ElementId> linkedModelIds = selectedCategories.Select(x => x.Id).ToList();
+        List<ElementId> linkedModelIds = selectedDicts.Select(x => (ElementId)x["ElementIdObject"]).ToList();
 
         // Get current selection
         ICollection<ElementId> currentSelection = uidoc.GetSelectionIds();

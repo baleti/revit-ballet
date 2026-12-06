@@ -52,122 +52,110 @@ public abstract class BaseFilterCommand : IExternalCommand
         Document doc = uidoc.Document;
 
         // -------------------------------------------------------------
-        // 1. Collect all ParameterFilterElements
+        // 1-5. First grid: every ParameterFilterElement with the number of views using it,
+        //      directly or through the view's template (cached against Views, which also
+        //      tracks the filters themselves). Rows keep the ElementId of the filter.
         // -------------------------------------------------------------
-        List<ParameterFilterElement> allFilters = new FilteredElementCollector(doc)
-            .OfClass(typeof(ParameterFilterElement))
-            .Cast<ParameterFilterElement>()
-            .OrderBy(f => f.Name)
-            .ToList();
+        List<Dictionary<string, object>> firstGridDicts = ModelCache.GetOrBuild(doc, "viewFilterUsage", CacheKind.Views, () =>
+        {
+            List<ParameterFilterElement> filters = new FilteredElementCollector(doc)
+                .OfClass(typeof(ParameterFilterElement))
+                .Cast<ParameterFilterElement>()
+                .OrderBy(f => f.Name)
+                .ToList();
 
-        if (!allFilters.Any())
+            // All views (including templates).
+            List<View> views = new FilteredElementCollector(doc)
+                .OfClass(typeof(View))
+                .Cast<View>()
+                .ToList();
+
+            Dictionary<ElementId, int> usageCount = filters.ToDictionary(f => f.Id, f => 0);
+
+            foreach (View v in views)
+            {
+                ICollection<ElementId> directFilters;
+                try
+                {
+                    directFilters = v.GetFilters();
+                }
+                catch (Autodesk.Revit.Exceptions.InvalidOperationException)
+                {
+                    // e.g. Schedules, Sheets, Legends do not support V/G overrides
+                    continue;
+                }
+
+                // If the view uses a template, gather that template's filters
+                ICollection<ElementId> templateFilters = new List<ElementId>();
+                if (v.ViewTemplateId != ElementId.InvalidElementId)
+                {
+                    try
+                    {
+                        var templateView = doc.GetElement(v.ViewTemplateId) as View;
+                        if (templateView != null)
+                        {
+                            templateFilters = templateView.GetFilters();
+                        }
+                    }
+                    catch (Autodesk.Revit.Exceptions.InvalidOperationException)
+                    {
+                        // skip if that template also doesn't support filters
+                    }
+                }
+
+                foreach (ParameterFilterElement f in filters)
+                {
+                    if (directFilters.Contains(f.Id) || templateFilters.Contains(f.Id))
+                    {
+                        usageCount[f.Id]++;
+                    }
+                }
+            }
+
+            var rows = new List<Dictionary<string, object>>();
+            foreach (var f in filters)
+            {
+                rows.Add(new Dictionary<string, object>
+                {
+                    { "FilterName", f.Name },
+                    { "Views", usageCount[f.Id] },
+                    { "ElementIdObject", f.Id }
+                });
+            }
+            return new CachedList { Rows = rows, Columns = new List<string> { "FilterName", "Views" } };
+        }).Rows;
+
+        if (firstGridDicts.Count == 0)
         {
             TaskDialog.Show("Filters", "No Parameter Filters found in this project.");
             return Result.Succeeded;
         }
 
-        // Map FilterName => FilterId for later
-        Dictionary<string, ElementId> filterNameToId = new Dictionary<string, ElementId>();
-        foreach (var f in allFilters)
-        {
-            filterNameToId[f.Name] = f.Id;
-        }
-
-        // -------------------------------------------------------------
-        // 2. Collect all Views in the document (including templates).
-        // -------------------------------------------------------------
-        List<View> allViews = new FilteredElementCollector(doc)
-            .OfClass(typeof(View))
-            .Cast<View>()
-            .ToList();
-
-        // -------------------------------------------------------------
-        // 3. Count usage for each filter
-        // -------------------------------------------------------------
-        Dictionary<ElementId, int> usageCountByFilter = allFilters
-            .ToDictionary(f => f.Id, f => 0);
-
-        foreach (View v in allViews)
-        {
-            ICollection<ElementId> directFilters;
-            try
-            {
-                directFilters = v.GetFilters();
-            }
-            catch (Autodesk.Revit.Exceptions.InvalidOperationException)
-            {
-                // e.g. Schedules, Sheets, Legends do not support V/G overrides
-                continue;
-            }
-
-            // If the view uses a template, gather that template's filters
-            ICollection<ElementId> templateFilters = new List<ElementId>();
-            if (v.ViewTemplateId != ElementId.InvalidElementId)
-            {
-                try
-                {
-                    var templateView = doc.GetElement(v.ViewTemplateId) as View;
-                    if (templateView != null)
-                    {
-                        templateFilters = templateView.GetFilters();
-                    }
-                }
-                catch (Autodesk.Revit.Exceptions.InvalidOperationException)
-                {
-                    // skip if that template also doesn't support filters
-                }
-            }
-
-            // Increment usage count
-            foreach (ParameterFilterElement f in allFilters)
-            {
-                bool usedDirectly = directFilters.Contains(f.Id);
-                bool usedViaTemplate = templateFilters.Contains(f.Id);
-
-                if (usedDirectly || usedViaTemplate)
-                {
-                    usageCountByFilter[f.Id]++;
-                }
-            }
-        }
-
-        // -------------------------------------------------------------
-        // 4. Build the FIRST grid data
-        // -------------------------------------------------------------
-        var firstGridData = new List<FilterGridRow>();
-        foreach (var f in allFilters)
-        {
-            firstGridData.Add(new FilterGridRow
-            {
-                FilterName = f.Name,
-                Views      = usageCountByFilter[f.Id]
-            });
-        }
-
-        // Columns for the first DataGrid
         List<string> firstGridColumns = new List<string> { "FilterName", "Views" };
 
         // -------------------------------------------------------------
         // 5. Show the first DataGrid (pick filter(s))
         // -------------------------------------------------------------
-        var firstGridDicts = CustomGUIs.ConvertToDataGridFormat(firstGridData, firstGridColumns);
         var selectedFirstDicts = CustomGUIs.DataGrid(firstGridDicts, firstGridColumns, false);
-        List<FilterGridRow> chosenFilters = CustomGUIs.ExtractOriginalObjects<FilterGridRow>(selectedFirstDicts);
 
-        if (!chosenFilters.Any())
+        if (selectedFirstDicts.Count == 0)
         {
             return Result.Succeeded;
         }
 
-        // Convert chosen filter names -> ElementIds
-        List<ElementId> chosenFilterIds = new List<ElementId>();
-        foreach (var row in chosenFilters)
-        {
-            if (filterNameToId.ContainsKey(row.FilterName))
-            {
-                chosenFilterIds.Add(filterNameToId[row.FilterName]);
-            }
-        }
+        // Chosen filter ids
+        List<ElementId> chosenFilterIds = selectedFirstDicts.Select(r => (ElementId)r["ElementIdObject"]).ToList();
+
+        // The second grid needs the live filters and views (only after the user picked something)
+        List<ParameterFilterElement> allFilters = new FilteredElementCollector(doc)
+            .OfClass(typeof(ParameterFilterElement))
+            .Cast<ParameterFilterElement>()
+            .ToList();
+
+        List<View> allViews = new FilteredElementCollector(doc)
+            .OfClass(typeof(View))
+            .Cast<View>()
+            .ToList();
 
         // -------------------------------------------------------------
         // 6. Precompute sheet info for each view (if placed on a sheet)
@@ -207,6 +195,7 @@ public abstract class BaseFilterCommand : IExternalCommand
         // For quick lookup
         Dictionary<ElementId, string> idToFilterName = allFilters
             .ToDictionary(f => f.Id, f => f.Name);
+        chosenFilterIds = chosenFilterIds.Where(id => idToFilterName.ContainsKey(id)).ToList();
 
         foreach (View v in allViews)
         {

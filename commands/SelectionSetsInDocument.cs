@@ -68,31 +68,31 @@ public class SelectionSetsInDocument : IExternalCommand
         UIDocument uidoc = commandData.Application.ActiveUIDocument;
         Document doc = uidoc.Document;
 
-        // Get all selection sets
-        var selectionSets = new FilteredElementCollector(doc)
-            .OfClass(typeof(SelectionFilterElement))
-            .Cast<SelectionFilterElement>()
-            .OrderBy(s => s.Name)
-            .ToList();
+        // Selection sets with element counts (cached; a set that is edited, added or deleted rebuilds the list)
+        var gridData = ModelCache.GetOrBuild(doc, "selectionSets", CacheKind.Catalog, () =>
+        {
+            var rows = new List<Dictionary<string, object>>();
+            foreach (var set in new FilteredElementCollector(doc)
+                .OfClass(typeof(SelectionFilterElement))
+                .Cast<SelectionFilterElement>()
+                .OrderBy(s => s.Name))
+            {
+                rows.Add(new Dictionary<string, object>
+                {
+                    ["Name"] = set.Name,
+                    ["Count"] = set.GetElementIds().Count,
+                    ["ElementIdObject"] = set.Id, // Store ElementId for edit system
+                    ["Id"] = set.Id.AsLong() // Also store as long for compatibility
+                });
+            }
+            return new CachedList { Rows = rows, Columns = new List<string> { "Name", "Count" } };
+        }).Rows;
 
-        if (selectionSets.Count == 0)
+        if (gridData.Count == 0)
         {
             TaskDialog.Show("Selection Sets",
                 "No selection sets found in the current document.");
             return Result.Cancelled;
-        }
-
-        // Prepare data for DataGrid
-        var gridData = new List<Dictionary<string, object>>();
-        foreach (var set in selectionSets)
-        {
-            gridData.Add(new Dictionary<string, object>
-            {
-                ["Name"] = set.Name,
-                ["Count"] = set.GetElementIds().Count,
-                ["ElementIdObject"] = set.Id, // Store ElementId for edit system
-                ["Id"] = set.Id.AsLong() // Also store as long for compatibility
-            });
         }
 
         // Set UIDocument for automatic edit application

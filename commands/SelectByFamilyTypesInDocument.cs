@@ -18,7 +18,9 @@ public class SelectByFamilyTypesInDocument : IExternalCommand
         UIDocument uidoc = commandData.Application.ActiveUIDocument;
         Document doc = uidoc.Document;
 
-        // Step 1: Collect all element types (both loaded family types and system types) in the current project
+        // Step 1: the type list (cached; same rows as SelectFamilyTypesInDocument, so the two share one cache entry)
+        List<Dictionary<string, object>> typeEntries = ModelCache.GetOrBuild(doc, "familyTypes", CacheKind.Types, () =>
+        {
         List<Dictionary<string, object>> typeEntries = new List<Dictionary<string, object>>();
 
         var elementTypes = new FilteredElementCollector(doc)
@@ -93,6 +95,9 @@ public class SelectByFamilyTypesInDocument : IExternalCommand
             .ThenBy(e => e["Family"].ToString())
             .ThenBy(e => e["Type Name"].ToString())
             .ToList();
+
+        return new CachedList { Rows = typeEntries, Columns = new List<string> { "Category", "Family", "Type Name", "Count" } };
+        }).Rows;
 
         // Step 2: Display a DataGrid for the user to select types
         // Set UIDocument for edit mode support

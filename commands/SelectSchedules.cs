@@ -17,49 +17,45 @@ public class SelectSchedules : IExternalCommand
         UIDocument uidoc = uiapp.ActiveUIDocument;
         Document doc = uidoc.Document;
 
+        // The schedule rows (cached against Views). Rows keep the schedule's ElementId; no ViewSchedule references are cached.
+        List<Dictionary<string, object>> scheduleData = ModelCache.GetOrBuild(doc, "schedules", CacheKind.Views, () =>
+        {
+            var rows = new List<Dictionary<string, object>>();
+            foreach (ViewSchedule schedule in new FilteredElementCollector(doc).OfClass(typeof(ViewSchedule)).Cast<ViewSchedule>())
+            {
+                // Skip schedule templates
+                if (schedule.IsTemplate)
+                    continue;
+
+                // Get schedule type for additional info
+                string scheduleType = GetScheduleType(schedule);
+
+                // Get owner view if exists
+                string ownerViewName = GetOwnerViewName(schedule);
+
+                // Get detailed schedule properties
+                var (schedColumns, filters, sorting, grouping) = GetScheduleDetails(schedule);
+
+                rows.Add(new Dictionary<string, object>
+                {
+                    { "Title", schedule.Title },
+                    { "Type", scheduleType },
+                    { "Owner View", ownerViewName },
+                    { "Columns", schedColumns },
+                    { "Filters", filters },
+                    { "Sorting", sorting },
+                    { "Grouping", grouping },
+                    { "ElementIdObject", schedule.Id }
+                });
+            }
+
+            // Sort the rows by Title
+            rows = rows.OrderBy(r => r["Title"].ToString()).ToList();
+            return new CachedList { Rows = rows, Columns = new List<string> { "Title", "Type", "Owner View", "Columns", "Filters", "Sorting", "Grouping" } };
+        }).Rows;
+
         // Get the currently active view
         View activeView = doc.ActiveView;
-
-        // Get all schedules in the project
-        FilteredElementCollector scheduleCollector = new FilteredElementCollector(doc)
-            .OfClass(typeof(ViewSchedule));
-
-        // Prepare data for the data grid and map schedule titles to schedule objects
-        List<Dictionary<string, object>> scheduleData = new List<Dictionary<string, object>>();
-        Dictionary<string, ViewSchedule> titleToScheduleMap = new Dictionary<string, ViewSchedule>();
-
-        foreach (ViewSchedule schedule in scheduleCollector.Cast<ViewSchedule>())
-        {
-            // Skip schedule templates
-            if (schedule.IsTemplate)
-                continue;
-
-            // Get schedule type for additional info
-            string scheduleType = GetScheduleType(schedule);
-
-            // Get owner view if exists
-            string ownerViewName = GetOwnerViewName(schedule);
-
-            // Get detailed schedule properties
-            var (schedColumns, filters, sorting, grouping) = GetScheduleDetails(schedule);
-
-            // Assuming titles are unique; otherwise, you might need to use a different key
-            titleToScheduleMap[schedule.Title] = schedule;
-            Dictionary<string, object> scheduleInfo = new Dictionary<string, object>
-            {
-                { "Title", schedule.Title },
-                { "Type", scheduleType },
-                { "Owner View", ownerViewName },
-                { "Columns", schedColumns },
-                { "Filters", filters },
-                { "Sorting", sorting },
-                { "Grouping", grouping }
-            };
-            scheduleData.Add(scheduleInfo);
-        }
-
-        // Sort the scheduleData by Title
-        scheduleData = scheduleData.OrderBy(s => s["Title"].ToString()).ToList();
 
         // Find the index of the active view after sorting (if it's a schedule)
         int sortedActiveScheduleIndex = -1;
@@ -101,7 +97,7 @@ public class SelectSchedules : IExternalCommand
             
             // Get the ElementIds of the schedules selected in the dialog
             List<ElementId> newScheduleIds = selectedSchedules
-                .Select(s => titleToScheduleMap[s["Title"].ToString()].Id)
+                .Select(s => (ElementId)s["ElementIdObject"])
                 .ToList();
                 
             // Add the new schedules to the current selection

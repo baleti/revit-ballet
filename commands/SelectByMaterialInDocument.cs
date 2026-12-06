@@ -16,23 +16,30 @@ public class SelectByMaterialInDocument : IExternalCommand
         UIDocument uidoc = commandData.Application.ActiveUIDocument;
         Document doc = uidoc.Document;
 
-        // Build material -> element IDs mapping
-        Dictionary<ElementId, List<ElementId>> materialToElements = new Dictionary<ElementId, List<ElementId>>();
-
-        var collector = new FilteredElementCollector(doc).WhereElementIsNotElementType();
-        foreach (Element elem in collector)
+        // Material usage walks every element, so it is cached against any model change (CacheKind.Model).
+        List<Dictionary<string, object>> materialList = ModelCache.GetOrBuild(doc, "materialUsage", CacheKind.Model, () =>
         {
-            CollectMaterials(elem, materialToElements);
-        }
+            // Build material -> element IDs mapping
+            Dictionary<ElementId, List<ElementId>> materialToElements = new Dictionary<ElementId, List<ElementId>>();
 
-        if (materialToElements.Count == 0)
+            var collector = new FilteredElementCollector(doc).WhereElementIsNotElementType();
+            foreach (Element elem in collector)
+            {
+                CollectMaterials(elem, materialToElements);
+            }
+
+            return new CachedList
+            {
+                Rows = BuildMaterialList(doc, materialToElements),
+                Columns = new List<string> { "Name", "Material Class", "Count" }
+            };
+        }).Rows;
+
+        if (materialList.Count == 0)
         {
             TaskDialog.Show("No Materials", "No materials found in the document.");
             return Result.Cancelled;
         }
-
-        // Build DataGrid rows
-        List<Dictionary<string, object>> materialList = BuildMaterialList(doc, materialToElements);
 
         CustomGUIs.SetCurrentUIDocument(uidoc);
         var propertyNames = new List<string> { "Name", "Material Class", "Count" };

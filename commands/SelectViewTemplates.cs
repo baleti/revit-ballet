@@ -17,49 +17,43 @@ public class SelectViewTemplates : IExternalCommand
         Document     doc   = uidoc.Document;
 
         // ───────────────────────────────────────────────────────────────
-        // 1. Collect all **view templates**
+        // 1-3. View templates with their usage counts (cached against Views).
+        //      Rows keep the template's ElementId; no View references are cached.
         // ───────────────────────────────────────────────────────────────
-        IList<View> viewTemplates = new FilteredElementCollector(doc)
-            .OfClass(typeof(View))
-            .Cast<View>()
-            .Where(v => v.IsTemplate)
-            .ToList();
-
-        // ───────────────────────────────────────────────────────────────
-        // 2. Build a **usage count** lookup (how many views use each template)
-        // ───────────────────────────────────────────────────────────────
-        Dictionary<ElementId, int> usageCount = new Dictionary<ElementId, int>();
-
-        foreach (View v in new FilteredElementCollector(doc)
-                                 .OfClass(typeof(View))
-                                 .Cast<View>())
+        List<Dictionary<string, object>> templateData = ModelCache.GetOrBuild(doc, "viewTemplates", CacheKind.Views, () =>
         {
-            ElementId tid = v.ViewTemplateId;
-            if (tid == ElementId.InvalidElementId) continue;
+            IList<View> viewTemplates = new FilteredElementCollector(doc)
+                .OfClass(typeof(View))
+                .Cast<View>()
+                .Where(v => v.IsTemplate)
+                .ToList();
 
-            usageCount[tid] = usageCount.TryGetValue(tid, out int n) ? n + 1 : 1;
-        }
+            Dictionary<ElementId, int> usageCount = new Dictionary<ElementId, int>();
 
-        // ───────────────────────────────────────────────────────────────
-        // 3. Prepare rows for the DataGrid and a title→template map
-        // ───────────────────────────────────────────────────────────────
-        List<Dictionary<string, object>> templateData  = new List<Dictionary<string, object>>();
-        Dictionary<string, View>         titleToTplMap = new Dictionary<string, View>();
-
-        foreach (View tpl in viewTemplates)
-        {
-            string title = tpl.Title;              // Human-readable name in the PB
-            int    used  = usageCount.TryGetValue(tpl.Id, out int cnt) ? cnt : 0;
-
-            titleToTplMap[title] = tpl;
-
-            templateData.Add(new Dictionary<string, object>
+            foreach (View v in new FilteredElementCollector(doc)
+                                     .OfClass(typeof(View))
+                                     .Cast<View>())
             {
-                { "Title",      title },
-                { "View Type",  tpl.ViewType.ToString() },
-                { "Used By",    used }          // number of views that reference this template
-            });
-        }
+                ElementId tid = v.ViewTemplateId;
+                if (tid == ElementId.InvalidElementId) continue;
+
+                usageCount[tid] = usageCount.TryGetValue(tid, out int n) ? n + 1 : 1;
+            }
+
+            var rows = new List<Dictionary<string, object>>();
+            foreach (View tpl in viewTemplates)
+            {
+                int used = usageCount.TryGetValue(tpl.Id, out int cnt) ? cnt : 0;
+                rows.Add(new Dictionary<string, object>
+                {
+                    { "Title",      tpl.Title },              // Human-readable name in the PB
+                    { "View Type",  tpl.ViewType.ToString() },
+                    { "Used By",    used },                   // number of views that reference this template
+                    { "ElementIdObject", tpl.Id }
+                });
+            }
+            return new CachedList { Rows = rows, Columns = new List<string> { "Title", "View Type", "Used By" } };
+        }).Rows;
 
         // Column order for the grid
         List<string> columns = new List<string> { "Title", "View Type", "Used By" };
@@ -79,7 +73,7 @@ public class SelectViewTemplates : IExternalCommand
 
             foreach (Dictionary<string, object> row in picked)
             {
-                ElementId id = titleToTplMap[row["Title"].ToString()].Id;
+                ElementId id = (ElementId)row["ElementIdObject"];
                 if (!currentSel.Contains(id))
                     currentSel.Add(id);
             }

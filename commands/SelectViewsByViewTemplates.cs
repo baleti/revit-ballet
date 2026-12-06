@@ -28,21 +28,18 @@ namespace RevitBallet.Commands
 
             try
             {
-                // 1. Collect all view templates from the project.
-                FilteredElementCollector collector = new FilteredElementCollector(doc)
-                    .OfClass(typeof(RevitView));
-                List<RevitView> viewTemplates = collector
+                // 1-5. View templates with usage counts and sheet numbers (cached against Views).
+                //      Rows keep the template's ElementId.
+                List<Dictionary<string, object>> entries = ModelCache.GetOrBuild(doc, "viewsByTemplate", CacheKind.Views, () =>
+                {
+                // Collect all view templates from the project.
+                List<RevitView> viewTemplates = new FilteredElementCollector(doc)
+                    .OfClass(typeof(RevitView))
                     .Cast<RevitView>()
                     .Where(v => v.IsTemplate)
                     .ToList();
 
-                if (viewTemplates.Count == 0)
-                {
-                    TaskDialog.Show("Select Views By View Templates", "No view templates were found in the project.");
-                    return Result.Cancelled;
-                }
-
-                // 2. Collect all non-template views.
+                // Collect all non-template views.
                 List<RevitView> nonTemplateViews = new FilteredElementCollector(doc)
                     .OfClass(typeof(RevitView))
                     .Cast<RevitView>()
@@ -80,7 +77,7 @@ namespace RevitBallet.Commands
                 // 5. Prepare a list of dictionary entries for the DataGrid.
                 //    Each entry will include the view template's Id, Name, usage Count,
                 //    and a comma-delimited list of sheet numbers where views using it appear.
-                List<Dictionary<string, object>> entries = new List<Dictionary<string, object>>();
+                List<Dictionary<string, object>> builtEntries = new List<Dictionary<string, object>>();
                 foreach (RevitView vt in viewTemplates)
                 {
                     // Get the usage count; if not found, default to zero.
@@ -103,9 +100,19 @@ namespace RevitBallet.Commands
                         ["Id"] = vt.Id.AsLong(),
                         ["Name"] = vt.Name,
                         ["Count (Views)"] = count,
-                        ["Sheet Numbers"] = sheetsList
+                        ["Sheet Numbers"] = sheetsList,
+                        ["ElementIdObject"] = vt.Id
                     };
-                    entries.Add(dict);
+                    builtEntries.Add(dict);
+                }
+
+                return new CachedList { Rows = builtEntries, Columns = new List<string> { "Id", "Name", "Count (Views)", "Sheet Numbers" } };
+                }).Rows;
+
+                if (entries.Count == 0)
+                {
+                    TaskDialog.Show("Select Views By View Templates", "No view templates were found in the project.");
+                    return Result.Cancelled;
                 }
 
                 // Specify the property names (columns) to display.

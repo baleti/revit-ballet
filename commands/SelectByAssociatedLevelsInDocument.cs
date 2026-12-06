@@ -21,35 +21,30 @@ public class SelectByAssociatedLevelsInDocument : IExternalCommand
         UIDocument uidoc = commandData.Application.ActiveUIDocument;
         Document doc = uidoc.Document;
 
-        // Collect all Level elements in the document, ordered by elevation
-        List<Level> levels = new FilteredElementCollector(doc)
-            .OfClass(typeof(Level))
-            .Cast<Level>()
-            .OrderBy(l => l.Elevation)
-            .ToList();
+        // The level list, ordered by elevation (cached; rebuilt when a level or other catalogue element changed)
+        List<Dictionary<string, object>> levelEntries = ModelCache.GetOrBuild(doc, "levelsByElevation", CacheKind.Catalog, () =>
+        {
+            var rows = new List<Dictionary<string, object>>();
+            foreach (Level lvl in new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().OrderBy(l => l.Elevation))
+            {
+                rows.Add(new Dictionary<string, object>
+                {
+                    ["Id"] = lvl.Id.ToString(),
+                    ["Name"] = lvl.Name,
+                    // Convert elevation from feet to millimeters
+                    ["Elevation (mm)"] = (int)Math.Round(lvl.Elevation * 304.8, MidpointRounding.AwayFromZero)
+                });
+            }
+            return new CachedList { Rows = rows, Columns = new List<string> { "Id", "Name", "Elevation (mm)" } };
+        }).Rows;
 
-        if (levels.Count == 0)
+        if (levelEntries.Count == 0)
         {
             message = "No levels found in the document.";
             return Result.Failed;
         }
 
-        // Prepare level data for DataGrid
-        List<Dictionary<string, object>> levelEntries = new List<Dictionary<string, object>>();
         List<string> propertyNames = new List<string> { "Id", "Name", "Elevation (mm)" };
-
-        foreach (Level lvl in levels)
-        {
-            Dictionary<string, object> entry = new Dictionary<string, object>
-            {
-                ["Id"] = lvl.Id.ToString(),
-                ["Name"] = lvl.Name,
-                // Convert elevation from feet to millimeters
-                ["Elevation (mm)"] = (int)Math.Round(lvl.Elevation * 304.8, MidpointRounding.AwayFromZero)
-            };
-
-            levelEntries.Add(entry);
-        }
 
         // Display the data grid and get selected levels
         List<Dictionary<string, object>> selectedEntries = CustomGUIs.DataGrid(levelEntries, propertyNames, false);

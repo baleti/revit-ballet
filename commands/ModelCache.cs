@@ -9,12 +9,14 @@ namespace RevitBallet.Commands
     /// <summary>What a cached list depends on. Each kind has its own version number per document.</summary>
     public enum CacheKind
     {
-        /// <summary>Views, sheets, viewports and view templates: names, numbers, which view sits on which sheet.</summary>
+        /// <summary>Views, sheets, viewports and view templates: names, numbers, which view sits on which sheet. Also view filters, sheet sets, revisions and the browser organisation, because view and sheet lists show them.</summary>
         Views,
         /// <summary>Element types and families: renamed, loaded, deleted. Also changes when any element is added or deleted, because type lists show instance counts.</summary>
         Types,
         /// <summary>Small catalogues: levels, groups, view filters, selection sets, revisions, links, materials.</summary>
         Catalog,
+        /// <summary>Anything in the model: bumped by every change. For lists built by walking all elements (material usage, category counts).</summary>
+        Model,
     }
 
     /// <summary>
@@ -44,14 +46,15 @@ namespace RevitBallet.Commands
 
         private sealed class State
         {
-            public readonly long[] Version = new long[3];
-            public readonly HashSet<long>[] Tracked = new HashSet<long>[3];   // ids whose change matters for the kind
+            public readonly long[] Version = new long[Kinds];
+            public readonly HashSet<long>[] Tracked = new HashSet<long>[Kinds];   // ids whose change matters for the kind
             public readonly Dictionary<string, Entry> Entries = new Dictionary<string, Entry>();
         }
 
         private static readonly Dictionary<string, State> states = new Dictionary<string, State>();
-        private static readonly HashSet<Application> hooked = new HashSet<Application>();
+        private static bool hooked;   // one Revit application per process; Application wrappers are new objects on every call, so they cannot be compared
         private const int MaxInspectedAdded = 200;
+        private const int Kinds = 4;
 
         /// <summary>Counters for tests and the log: hits, misses.</summary>
         public static int Hits, Misses;
@@ -69,7 +72,8 @@ namespace RevitBallet.Commands
 
         private static void Hook(Application app)
         {
-            if (!hooked.Add(app)) return;
+            if (hooked) return;
+            hooked = true;
             app.DocumentChanged += OnChanged;
             app.DocumentSynchronizedWithCentral += (s, e) => { try { DropAll(e.Document); } catch { } };
             app.DocumentClosing += (s, e) => { try { states.Remove(KeyOf(e.Document)); } catch { } };
@@ -78,15 +82,21 @@ namespace RevitBallet.Commands
         private static void DropAll(Document doc)
         {
             State st;
-            if (doc != null && states.TryGetValue(KeyOf(doc), out st)) for (int i = 0; i < 3; i++) st.Version[i]++;
+            if (doc != null && states.TryGetValue(KeyOf(doc), out st)) for (int i = 0; i < Kinds; i++) st.Version[i]++;
         }
+
+        private static readonly CacheKind[] ViewsOnly = { CacheKind.Views };
+        private static readonly CacheKind[] TypesOnly = { CacheKind.Types };
+        private static readonly CacheKind[] CatalogOnly = { CacheKind.Catalog };
+        private static readonly CacheKind[] CatalogAndViews = { CacheKind.Catalog, CacheKind.Views };
 
         private static CacheKind[] KindsOfElement(Element el)
         {
-            if (el is View || el is Viewport) return new[] { CacheKind.Views };
-            if (el is ElementType || el is Family) return new[] { CacheKind.Types };
-            if (el is Level || el is ParameterFilterElement || el is SelectionFilterElement || el is Revision || el is RevitLinkInstance
-                || el is Material || el is Group || el is GroupType || el is ViewSheetSet) return new[] { CacheKind.Catalog };
+            if (el is View || el is Viewport || el is BrowserOrganization) return ViewsOnly;
+            if (el is ElementType || el is Family) return TypesOnly;
+            if (el is ParameterFilterElement || el is Revision || el is ViewSheetSet) return CatalogAndViews;
+            if (el is Level || el is SelectionFilterElement || el is RevitLinkInstance || el is ParameterElement
+                || el is Material || el is Group || el is GroupType) return CatalogOnly;
             return null;
         }
 
@@ -97,22 +107,24 @@ namespace RevitBallet.Commands
                 var doc = e.GetDocument();
                 State st;
                 if (doc == null || !states.TryGetValue(KeyOf(doc), out st)) return;
-                var bumped = new bool[3];
+                var bumped = new bool[Kinds];
                 foreach (var set in new[] { e.GetModifiedElementIds(), e.GetDeletedElementIds() })
                     foreach (var id in set)
-                        for (int k = 0; k < 3; k++)
+                        for (int k = 0; k < Kinds; k++)
                             if (!bumped[k] && st.Tracked[k] != null && st.Tracked[k].Contains(IdOf(id))) bumped[k] = true;
                 var added = e.GetAddedElementIds();
                 var deleted = e.GetDeletedElementIds();
                 // type lists show instance counts: any addition or deletion changes them
                 if (added.Count > 0 || deleted.Count > 0) bumped[(int)CacheKind.Types] = true;
-                if (added.Count > MaxInspectedAdded) { bumped[0] = bumped[1] = bumped[2] = true; }
+                // the Model kind depends on everything
+                if (added.Count > 0 || deleted.Count > 0 || e.GetModifiedElementIds().Count > 0) bumped[(int)CacheKind.Model] = true;
+                if (added.Count > MaxInspectedAdded) { for (int k = 0; k < Kinds; k++) bumped[k] = true; }
                 else foreach (var id in added)
                 {
                     var kinds = KindsOfElement(doc.GetElement(id));
                     if (kinds != null) foreach (var k in kinds) bumped[(int)k] = true;
                 }
-                for (int k = 0; k < 3; k++) if (bumped[k]) st.Version[k]++;
+                for (int k = 0; k < Kinds; k++) if (bumped[k]) st.Version[k]++;
             }
             catch (Exception) { }
         }
@@ -120,13 +132,20 @@ namespace RevitBallet.Commands
         private static HashSet<long> Collect(Document doc, CacheKind kind)
         {
             var ids = new HashSet<long>();
-            Func<Type, int> add = t => { int n = 0; foreach (var id in new FilteredElementCollector(doc).OfClass(t).ToElementIds()) { ids.Add(IdOf(id)); n++; } return n; };
+            Action<Type> add = t =>
+            {
+                try { foreach (var id in new FilteredElementCollector(doc).OfClass(t).ToElementIds()) ids.Add(IdOf(id)); }
+                catch (Exception) { }
+            };
             switch (kind)
             {
-                case CacheKind.Views: add(typeof(View)); add(typeof(Viewport)); break;
+                case CacheKind.Views:
+                    foreach (var t in new[] { typeof(View), typeof(Viewport), typeof(ParameterFilterElement), typeof(ViewSheetSet), typeof(Revision), typeof(BrowserOrganization) }) add(t);
+                    break;
                 case CacheKind.Types: add(typeof(ElementType)); add(typeof(Family)); break;
+                case CacheKind.Model: break;   // any change bumps it
                 default:
-                    foreach (var t in new[] { typeof(Level), typeof(ParameterFilterElement), typeof(SelectionFilterElement), typeof(Revision), typeof(RevitLinkInstance), typeof(Material), typeof(Group), typeof(GroupType), typeof(ViewSheetSet) }) add(t);
+                    foreach (var t in new[] { typeof(Level), typeof(ParameterFilterElement), typeof(SelectionFilterElement), typeof(Revision), typeof(RevitLinkInstance), typeof(Material), typeof(Group), typeof(GroupType), typeof(ViewSheetSet), typeof(ParameterElement) }) add(t);
                     break;
             }
             return ids;
