@@ -128,6 +128,19 @@ namespace RevitBallet.Commands.Agent
             return waitMs <= 0 ? job.Done.IsSet : job.Done.Wait(Math.Min(waitMs, MaxTimeoutMs));
         }
 
+        /// <summary>True while the running (or timed-out and still running) job has been asked to stop: cancelled by a client or by its timeout.</summary>
+        public bool RunningJobCancelRequested
+        {
+            get
+            {
+                lock (stateLock)
+                {
+                    var j = jobs.Values.FirstOrDefault(x => x.State == JobState.Running) ?? (stuck != null && !stuck.UiDone.IsSet ? stuck : null);
+                    return j != null && (j.CancelRequested || j.Cts.IsCancellationRequested);
+                }
+            }
+        }
+
         public void Cancel(Job job)
         {
             lock (job.Sync)

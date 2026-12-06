@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+"""revit: a small command line for a LIVE Revit session (through the revit-ballet agent).
+
+  revit status                       Revit version, UI state (idle/busy/modal dialog), queue, open documents
+  revit run -c 'Console.WriteLine(Doc.Title);'   run C# (default) or Python in the live session, print its output
+  revit run -f script.cs|.py         same, from a file (.py = ironpython2, .py3 = cpython3)
+  revit dialog [--press OK]          show the open modal dialog, or press a button on it
+  revit watch start|stop|status      record model changes (DocumentChanged) in the live session
+  revit changes [--keep]             changes recorded since the last call (what, who, which transaction); drains unless --keep
+  revit ui windows|tree|click|type|keys|focus|shot|look|act|autopilot   see and drive the Windows desktop itself (dialogs, before/without the agent)
+                                     UI Automation is the convenient layer, NOT the reliable one: when it fails use `revit ui look` + `click --at` (see `revit --help-fallback`)
+  revit raw GET /v1/info             any agent request
+
+Target: --target NAME (config ~/.config/revit-ballet/bridge.json, or $REVIT_BRIDGE), default = the config's "default".
+A target is a command that runs a PowerShell -EncodedCommand ({b64} is replaced) on the machine with Revit, e.g.
+["ssh","<vm-host>","/path/gssh","powershell -NoProfile -EncodedCommand {b64}"] or ["powershell.exe","-NoProfile","-EncodedCommand","{b64}"] on that Windows machine. --port picks one Revit when several run.
+All output is plain text; --json prints the raw job/response JSON. Exit status: 0 ok, 1 script failed, 2 cannot reach Revit, 3 Revit busy/modal dialog.
+"""
+import argparse, base64, json, os, subprocess, sys, time
+HERE = os.path.dirname(os.path.realpath(__file__))
+CFG = os.environ.get('REVIT_BRIDGE', os.path.expanduser('~/.config/revit-ballet/bridge.json'))
+
+def load_target(name):
+    try: cfg = json.load(open(CFG))
+    except Exception as e: die(f'no bridge config {CFG}: {e}', 2)
+    name = name or cfg.get('default') or next(iter(cfg['targets']))
+    t = cfg['targets'].get(name) or die(f'unknown target {name!r} (have: {", ".join(cfg["targets"])})', 2)
+    return t['shell'] if isinstance(t, dict) else t
+
+def die(msg, code=1):
+    print('revit: ' + msg, file=sys.stderr); sys.exit(code)
+
+def call(shell, method, path, body=None, port=0, timeout=60, script='bridge.ps1', raw_params=None):
+    """One HTTP request to the agent on the target. Returns (status, parsed-or-text)."""
+    p = raw_params if raw_params is not None else {'method': method, 'path': path, 'body': None if body is None else json.dumps(body), 'port': port, 'timeoutSec': timeout}
+    b64 = base64.b64encode(json.dumps(p).encode()).decode()
+    script = f"$P = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{b64}')) | ConvertFrom-Json\n" + open(os.path.join(HERE, script)).read()
+    enc = base64.b64encode(script.encode('utf-16-le')).decode()   # -EncodedCommand: stdin mode mangles multi-line blocks
+    cmd = [x.replace('{b64}', enc) for x in shell]
+    try: r = subprocess.run(cmd, capture_output=True, timeout=timeout + 30)
+    except subprocess.TimeoutExpired: die('target did not answer in time', 2)
+    lines = [l for l in r.stdout.decode('utf-8', 'replace').splitlines() if l.strip().startswith('{')]
+    if not lines: die('no answer from target: ' + (r.stderr.decode('utf-8', 'replace').strip() or r.stdout.decode('utf-8', 'replace').strip() or f'exit {r.returncode}'), 2)
+    o = json.loads(lines[-1])
+    if o.get('status', 0) == 0: die(o.get('error', 'unknown error'), 2)
+    txt = o.get('body', '')
+    try: return o['status'], json.loads(txt)
+    except Exception: return o['status'], txt
+
+def run_job(shell, engine, code, port, timeout_ms=60000, session=None, policy='fail'):
+    """Submit and wait for a job. Polls while queued/compiling/running. Returns the finished job dict."""
+    body = {'engine': engine, 'code': code, 'timeoutMs': timeout_ms, 'wait': min(timeout_ms, 25000), 'dialogPolicy': policy}
+    if session: body['session'] = session
+    st, job = call(shell, 'POST', '/v1/jobs', body, port, 60)
+    if not isinstance(job, dict) or 'state' not in job: die(f'agent said {st}: {job}', 2)
+    t0 = time.time()
+    while job['state'] in ('queued', 'compiling', 'running'):
+        if time.time() - t0 > timeout_ms / 1000 + 60: die(f'job {job["id"]} still {job["state"]} after the time limit', 3)
+        st, job = call(shell, 'GET', f'/v1/jobs/{job["id"]}?wait=20000', None, port, 40)
+    return job
+
+def show_job(job, as_json):
+    if as_json: print(json.dumps(job, indent=1)); return 0 if job.get('ok') else 1
+    if job.get('output'): sys.stdout.write(job['output'] if job['output'].endswith('\n') else job['output'] + '\n')
+    if job.get('value') is not None: print(job['value'] if isinstance(job['value'], str) else json.dumps(job['value']))
+    if job.get('ok'): return 0
+    e = job.get('error') or {}
+    print(f'revit: job {job.get("state")}: [{e.get("kind")}] {e.get("message")}', file=sys.stderr)
+    for d in job.get('diagnostics') or []: print(f'  {d["severity"]} {d["id"]} line {d["line"]}: {d["message"]}', file=sys.stderr)
+    if job.get('dialogs'): print('  blocked by dialog: ' + json.dumps(job['dialogs'][0]), file=sys.stderr)
+    return 3 if e.get('kind') in ('modal', 'dialog', 'ui_busy', 'busy', 'blocked_by_dialog') else 1
+
+WATCH_CS = {
+ 'start': r'''
+var key = "revit-cli-watch";
+var ad = AppDomain.CurrentDomain;
+if (ad.GetData(key) != null) { Console.WriteLine("already watching"); return; }
+var log = new System.Collections.Concurrent.ConcurrentQueue<string>();
+ad.SetData(key, log);
+UIApp.Application.DocumentChanged += (s, e) => {
+  try {
+    var d = e.GetDocument();
+    foreach (var kind in new[]{"added","modified","deleted"}) {
+      var ids = kind == "added" ? e.GetAddedElementIds() : kind == "modified" ? e.GetModifiedElementIds() : e.GetDeletedElementIds();
+      foreach (var id in ids) {
+        string cat = "", name = "";
+        if (kind != "deleted") { var el = d.GetElement(id); if (el != null) { cat = el.Category != null ? el.Category.Name : el.GetType().Name; name = el.Name; } }
+        log.Enqueue(string.Join("\t", DateTime.Now.ToString("HH:mm:ss"), d.Title, string.Join(",", e.GetTransactionNames()), e.Operation.ToString(), kind, id.ToString(), cat, name));
+      }
+    }
+  } catch (Exception ex) { log.Enqueue("error\t" + ex.Message); }
+};
+Console.WriteLine("watching DocumentChanged");
+''',
+ 'changes': r'''
+var log = AppDomain.CurrentDomain.GetData("revit-cli-watch") as System.Collections.Concurrent.ConcurrentQueue<string>;
+if (log == null) { Console.WriteLine("NOT_WATCHING"); return; }
+string line; int n = 0;
+while (log.TryDequeue(out line)) { Console.WriteLine(line); n++; }
+''',
+ 'peek': r'''
+var log = AppDomain.CurrentDomain.GetData("revit-cli-watch") as System.Collections.Concurrent.ConcurrentQueue<string>;
+if (log == null) { Console.WriteLine("NOT_WATCHING"); return; }
+foreach (var l in log.ToArray()) Console.WriteLine(l);
+''',
+}
+DOCS_CS = r'''
+foreach (Autodesk.Revit.ApplicationServices.Application a in new[]{UIApp.Application}) {
+  foreach (Document d in a.Documents) {
+    if (d.IsLinked) continue;
+    var active = Doc != null && d.Equals(Doc) ? "*" : " ";
+    Console.WriteLine(active + " " + d.Title + "\t" + (d.IsWorkshared ? "workshared" : "local") + "\t" + (d.IsModified ? "modified" : "saved") + "\t" + d.PathName);
+  }
+}
+if (Doc != null) { Console.WriteLine("active view: " + Doc.ActiveView.Name + " (" + Doc.ActiveView.ViewType + ")"); }
+'''
+
+
+# Standard actions. Each = which dialog, which button, and how to PROVE it worked besides "the dialog is gone": regexes that must show up in Revit's own journal
+# (%LOCALAPPDATA%\\Autodesk\\Revit\\Autodesk Revit <year>\\Journals\\journal.NNNN.txt, written within seconds). Actuators run in order until one is verified:
+# uia-click (UI Automation finds the control, a real mouse click presses it), keys (SendKeys, needs "keys"), rel-click (needs "rel": [fx, fy] fractions of the dialog).
+# Ids/buttons below come from the journal itself (e.g. TaskDialog_Security_Unsigned_File_Loading: 1001 Always Load, 1002 Load Once, 1003 Do Not Load, default 1003).
+# Only add "keys"/"rel" after verifying them: a wrong key can choose the wrong option.
+ACTIONS = {
+    'load-addin':       {'window': 'Unsigned Add-In|Security', 'button': 'Always Load',
+                         'journal': [r'API_SUCCESS \{ Added pushbutton', r'TaskDialogResult'], 'verifySeconds': 12},
+    'ignore-unresolved': {'window': 'Unresolved References', 'button': 'Ignore and continue opening the project',
+                          'journal': [r'TaskDialogResult.*Revit could not find', r'Jrn.Data "TaskDialogResult"']},
+    'close-upgrade-notice': {'window': 'Structural Analytical Model Upgrade', 'button': 'Close', 'keys': '{ENTER}'},
+    'close-revit-error': {'window': 'Autodesk Revit.*(Warning|Error)', 'button': 'Close', 'keys': '{ENTER}'},
+}
+for _n, _a in ACTIONS.items(): _a['name'] = _n
+DEFAULT_RULES = list(ACTIONS.values())   # `revit ui autopilot` presses these; anything else it records as UNHANDLED
+
+def ship_winui(shell):
+    """Write winui.ps1 to the target inside one small -EncodedCommand (gzip + base64: no stdin, which does not reach the guest reliably)."""
+    import gzip
+    payload = base64.b64encode(gzip.compress(open(os.path.join(HERE, 'winui.ps1'), 'rb').read(), 9)).decode()
+    tiny = ("$d = Join-Path $env:ProgramData 'revit-cli'; $null = New-Item -ItemType Directory -Force $d; "
+            f"$in = New-Object IO.MemoryStream (,[Convert]::FromBase64String('{payload}')); "
+            "$gz = New-Object IO.Compression.GzipStream($in, [IO.Compression.CompressionMode]::Decompress); $sr = New-Object IO.StreamReader($gz, [Text.Encoding]::UTF8); "
+            "[IO.File]::WriteAllText((Join-Path $d 'winui.ps1'), $sr.ReadToEnd(), (New-Object Text.UTF8Encoding($true)))")
+    enc = base64.b64encode(tiny.encode('utf-16-le')).decode()
+    r = subprocess.run([x.replace('{b64}', enc) for x in shell], capture_output=True, timeout=60, stdin=subprocess.DEVNULL)
+    if r.returncode != 0: die('could not install winui.ps1 on the target: ' + r.stderr.decode('utf-8', 'replace')[:300], 2)
+
+
+UI_LADDER = """
+WHEN `revit ui` FAILS - read this (UI Automation is the convenient layer, not the reliable one; dialogs change and custom-drawn controls hide from it):
+  1. revit dialog / revit status      the agent's own view of a blocking dialog (needs the agent: not before Revit has started)
+  2. revit ui windows | tree RE       UI Automation: windows, controls, names. Names can be empty or localised; TaskDialog buttons are 'Pane's.
+  3. revit ui look [--grid 100]       NOT optional once 1-2 fail: saves a screenshot (with a labelled coordinate grid), lists window rectangles, dialog
+                                      controls with rectangles. LOOK AT THE PICTURE (you can read images), decide, then act with raw Win32 input:
+  4. revit ui click --at X,Y          real mouse click at absolute screen pixels (SetCursorPos + mouse_event). Aim at the centre of the control.
+     revit ui keys '{ENTER}'          SendKeys syntax: {ENTER} {ESC} {TAB} %f (Alt+F) ^s (Ctrl+S); `revit ui type 'text'` for text. Focus the window first.
+  5. After EVERY action run `revit ui look` (or `revit ui shot`) again and check that the dialog really changed: a click can land on the wrong thing.
+  6. In a VM, if even that fails (UAC secure desktop, lock screen, nothing logged on, screenshot black): drive the VM from outside through QEMU
+     (QMP screendump / send-key; see skill revit-live). On a machine a person uses, STOP and tell the user instead of guessing.
+Rules: never click Save / Synchronize / Delete / "Yes" on a real model without reading the dialog text first; a click you cannot undo needs the user.
+Never run the autopilot on the user's real Revit unattended; read `revit ui autopilot status` - an UNHANDLED line means "a dialog no rule knows is open".
+"""
+
+def fallback_help(sh, why):
+    """A UI Automation step failed: say so, and attach the evidence (picture + windows + dialogs) so the caller can continue with raw input."""
+    print(f'revit ui: {why}', file=sys.stderr)
+    try:
+        o = ui_call(sh, 'look', wait=40, grid=100)
+        out = f'revit-fallback-{int(time.time())}.png'
+        if o.get('png_b64'): open(out, 'wb').write(base64.b64decode(o['png_b64'])); print(f'  screenshot with a 100 px coordinate grid: {os.path.abspath(out)}', file=sys.stderr)
+        for d in o.get('dialogs', []): print(f'  dialog {d["window"]!r} at x,y,w,h = {d["rect"]}' + (' (MODAL)' if d.get('modal') else ''), file=sys.stderr)
+        for w in o.get('windows', [])[:12]: print(f'  window {w["process"]} {w["name"]!r} {w["rect"]}', file=sys.stderr)
+    except SystemExit: pass
+    print('  FALLBACK: open the screenshot, find the control, then `revit ui click --at X,Y` / `revit ui keys ...`, then check with `revit ui look`.', file=sys.stderr)
+    print('  (full ladder: revit --help-fallback)', file=sys.stderr)
+
+def ui_call(shell, cmd, wait=40, **kw):
+    ship_winui(shell)
+    st, o = call(shell, None, None, None, 0, wait + 30, script='bridge-ui.ps1', raw_params=dict(cmd=cmd, waitSec=wait, **kw))
+    return o if isinstance(o, dict) else die(f'unexpected answer: {o}', 2)
+
+def ui_main(a, sh):
+    c = a.uicmd
+    if c == 'windows':
+        o = ui_call(sh, 'windows')
+        if a.json: print(json.dumps(o, indent=1)); return 0
+        for w in o.get('windows', []):
+            r = w.get('rect'); print(('MODAL ' if w.get('modal') else '      ') + ('  - ' if w.get('owner') else '') + f'{w["process"]:<14} pid {w["pid"]:<6} {w["name"]!r:<60} ' + (f'{r[2]}x{r[3]}+{r[0]}+{r[1]}' if r else ''))
+        return 0
+    if c == 'tree':
+        o = ui_call(sh, 'tree', window=a.window, depth=a.depth)
+        if not o.get('ok'): fallback_help(sh, o.get('error')); return 1
+        if a.json: print(json.dumps(o, indent=1)); return 0
+        for e in o['elements']:
+            r = e.get('rect'); extra = ' [' + ','.join(e['patterns']) + ']' if e.get('patterns') else ''
+            print('  ' * e['depth'] + f'{e["type"]} {e["name"]!r}' + (f' id={e["id"]}' if e.get('id') else '') + (f' @{r[0]},{r[1]} {r[2]}x{r[3]}' if r else '') + ('' if e.get('enabled', True) else ' (disabled)') + extra)
+        return 0
+    if c == 'click':
+        kw = {'window': a.window, 'name': a.name, 'type': a.type, 'invoke': a.invoke, 'double': a.double}
+        if a.at: kw['at'] = [int(v) for v in a.at.split(',')]
+        o = ui_call(sh, 'click', **kw)
+    elif c == 'type': o = ui_call(sh, 'type', text=a.text, window=a.window)
+    elif c == 'keys': o = ui_call(sh, 'keys', keys=a.keys, window=a.window)
+    elif c == 'focus': o = ui_call(sh, 'focus', window=a.window)
+    elif c == 'shot':
+        o = ui_call(sh, 'shot', window=a.window, grid=a.grid)
+        if o.get('ok') and o.get('png_b64'):
+            out = a.out or f'revit-shot-{int(time.time())}.png'; open(out, 'wb').write(base64.b64decode(o['png_b64'])); print(out); return 0
+    elif c == 'act':
+        if a.name in ACTIONS: act = dict(ACTIONS[a.name])
+        elif a.dialog and a.button: act = {'name': a.name or 'custom', 'window': a.dialog, 'button': a.button}
+        else: die(f'unknown action {a.name!r}; standard ones: {", ".join(ACTIONS)}; or give --dialog REGEX --button NAME', 2)
+        if a.dialog: act['window'] = a.dialog
+        if a.button: act['button'] = a.button
+        if a.journal: act['journal'] = a.journal
+        if a.keys: act['keys'] = a.keys
+        if a.rel: act['rel'] = [float(v) for v in a.rel.split(',')]
+        o = ui_call(sh, 'act', wait=60, action=act)
+        if a.json: print(json.dumps(o, indent=1)); return 0 if o.get('ok') else 1
+        for t in o.get('tried', []):
+            print('  tried ' + t['actuator'] + ': ' + (t.get('error') or (t.get('did', '') + ' -> ' + t.get('verify', {}).get('strength', '?'))))
+        jd = o.get('journalDialog')
+        if jd: print(f'  journal says the dialog is {jd["id"]!r} ({jd["text"][:70]!r}), buttons {jd["buttons"]}, default {jd["default"]!r}')
+        for l in o.get('journalLines', []): print('  journal: ' + l)
+        if o.get('ok'): print(f'OK {o["name"]}: via {o["actuator"]} [{o["strength"]}]'); return 0
+        fallback_help(sh, f'action {o.get("name")} not verified: {o.get("state")}'); return 1
+    elif c == 'look':
+        o = ui_call(sh, 'look', grid=a.grid)
+        out = a.out or f'revit-look-{int(time.time())}.png'
+        if o.get('png_b64'): open(out, 'wb').write(base64.b64decode(o['png_b64'])); print('screenshot' + (f' (grid {a.grid} px, labels = absolute screen x,y)' if a.grid else '') + ': ' + os.path.abspath(out))
+        if a.json: print(json.dumps({k: v for k, v in o.items() if k != 'png_b64'}, indent=1)); return 0
+        for w in o.get('windows', []): print(f'window {w["process"]:<12} {w["name"]!r:<58} x,y,w,h={w["rect"]}' + (' MODAL' if w.get('modal') else ''))
+        for d in o.get('dialogs', []):
+            print(f'DIALOG {d["window"]!r} x,y,w,h={d["rect"]}' + (' MODAL' if d.get('modal') else ''))
+            for e in d['controls']: print(f'    {e["type"]} {e["name"]!r}' + (f' x,y,w,h={e["rect"]}' if e.get('rect') else '') + ('' if e.get('enabled', True) else ' (disabled)'))
+        print('next: view the screenshot; act with `revit ui click --at X,Y` or `revit ui keys ...`; then `revit ui look` again to confirm.'); return 0
+    elif c == 'autopilot':
+        if a.action == 'start':
+            rules = json.load(open(a.rules)) if a.rules else DEFAULT_RULES
+            ship_winui(sh)
+            st, o = call(sh, None, None, None, 0, 60, script='bridge-ui.ps1', raw_params=dict(cmd='autopilot', rules=rules, seconds=a.seconds, detach=True, waitSec=0))
+            print(o.get('did', o) if isinstance(o, dict) else o); return 0
+        st, o = call(sh, None, None, None, 0, 40, script='bridge-ui.ps1', raw_params=dict(cmd='autopilot-' + a.action, waitSec=10))
+        if a.action == 'status':
+            print('running' if o.get('running') else 'not running'); [print('  ' + l) for l in o.get('log', [])]
+        else: print(o.get('did'))
+        return 0
+    if not o.get('ok'): fallback_help(sh, o.get('error', 'failed')); return 1
+    print(o.get('did', 'ok') + (f" ({o['element']})" if o.get('element') else '')); return 0
+
+def main():
+    ap = argparse.ArgumentParser(prog='revit', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--target'); ap.add_argument('--port', type=int, default=0); ap.add_argument('--json', action='store_true')
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    sub.add_parser('status'); sub.add_parser('docs')
+    r = sub.add_parser('run'); g = r.add_mutually_exclusive_group(required=True); g.add_argument('-c', '--code'); g.add_argument('-f', '--file')
+    r.add_argument('--engine'); r.add_argument('--timeout', type=int, default=60, help='seconds'); r.add_argument('--session', help='persistent engine session name')
+    r.add_argument('--policy', default='fail', help='report|fail|respond:BUTTON when a dialog blocks Revit (default fail)')
+    d = sub.add_parser('dialog'); d.add_argument('--press')
+    w = sub.add_parser('watch'); w.add_argument('action', choices=['start', 'stop', 'status'])
+    c = sub.add_parser('changes'); c.add_argument('--keep', action='store_true')
+    u = sub.add_parser('ui', help='see and drive the Windows desktop (UI Automation): windows, tree, click, type, keys, shot, autopilot')
+    us = u.add_subparsers(dest='uicmd', required=True)
+    us.add_parser('windows')
+    t = us.add_parser('tree'); t.add_argument('window', help='regex of the window title'); t.add_argument('--depth', type=int, default=4)
+    k = us.add_parser('click'); k.add_argument('name', nargs='?'); k.add_argument('--window'); k.add_argument('--type', help='ControlType, e.g. Button'); k.add_argument('--at', help='x,y screen pixels instead of a name'); k.add_argument('--invoke', action='store_true', help='UIA Invoke instead of a mouse click'); k.add_argument('--double', action='store_true')
+    y = us.add_parser('type'); y.add_argument('text'); y.add_argument('--window')
+    kk = us.add_parser('keys'); kk.add_argument('keys', help='SendKeys syntax, e.g. "{ENTER}" "%%{F4}" "^s"'); kk.add_argument('--window')
+    f = us.add_parser('focus'); f.add_argument('window')
+    sh_ = us.add_parser('shot'); sh_.add_argument('--window'); sh_.add_argument('--out'); sh_.add_argument('--grid', type=int, default=0, help='draw a coordinate grid every N px')
+    ac = us.add_parser('act', help='a verified action: do it, then prove it worked (dialog gone + Revit journal), fall back through other actuators if not'); ac.add_argument('name', nargs='?'); ac.add_argument('--dialog'); ac.add_argument('--button'); ac.add_argument('--journal', action='append', help='regex that must appear in the journal afterwards'); ac.add_argument('--keys'); ac.add_argument('--rel', help='fx,fy position inside the dialog, 0..1')
+    lk = us.add_parser('look', help='screenshot + window rectangles + dialog controls: the evidence to continue by hand when UI Automation fails'); lk.add_argument('--grid', type=int, default=100); lk.add_argument('--out')
+    apx = us.add_parser('autopilot'); apx.add_argument('action', choices=['start', 'stop', 'status']); apx.add_argument('--seconds', type=int, default=3600); apx.add_argument('--rules', help='JSON file: [{"window": regex, "button": name}]')
+    cn = sub.add_parser('cancel', help='stop the running job (or a given job id): scripts stop at their next cancellation point, long Revit operations are cancelled through Revit'); cn.add_argument('job', nargs='?', help='job id (default: the running job)'); cn.add_argument('--wait', type=int, default=20, help='seconds to wait for the job to end')
+    x = sub.add_parser('raw'); x.add_argument('method'); x.add_argument('path'); x.add_argument('body', nargs='?')
+    if '--help-fallback' in sys.argv: print(UI_LADDER); return 0
+    a = ap.parse_args()
+    sh = load_target(a.target)
+    rc = lambda code, **k: run_job(sh, 'roslyn', code, a.port, **k)
+
+    if a.cmd == 'ui': return ui_main(a, sh)
+    if a.cmd == 'status':
+        st, i = call(sh, 'GET', '/v1/info', None, a.port, 20)
+        if a.json: print(json.dumps(i, indent=1)); return 0
+        ui = i['ui']
+        print(f'Revit {i["revit"]["year"]} ({i["revit"]["version"]})  pid {i["session"]["pid"]}  port {i["session"]["port"]}  agent {i["agent"]["build"]}')
+        print(f'ui: {ui["state"]}' + (f'  MODAL DIALOG: {json.dumps(ui["modalDialog"])}' if ui.get('modalDialog') else ''))
+        q = i['queue']; print(f'queue: {q["queued"]} queued, running: {q["running"]}')
+        print('engines: ' + ', '.join(e['name'] + ('' if e['available'] else ' (unavailable)') for e in i['engines']))
+        if ui['state'] in ('idle',):
+            j = rc(DOCS_CS, timeout_ms=20000); sys.stdout.write(j.get('output', '')) if j.get('ok') else print('documents: ' + str((j.get('error') or {}).get('message')))
+        return 3 if ui.get('modalDialog') else 0
+    if a.cmd == 'docs': return show_job(rc(DOCS_CS, timeout_ms=20000), a.json)
+    if a.cmd == 'cancel':
+        jid = a.job
+        if not jid:
+            st, i = call(sh, 'GET', '/v1/info', None, a.port, 20)
+            jid = (i.get('queue') or {}).get('running')
+            if not jid: print('revit: no job is running'); return 0
+        st, o = call(sh, 'DELETE', f'/v1/jobs/{jid}', None, a.port, 20)
+        if st not in (200, 202, 204): print(f'revit: cancel {jid} failed ({st}): {json.dumps(o)}'); return 1
+        st, j = call(sh, 'GET', f'/v1/jobs/{jid}?wait={max(a.wait, 0) * 1000}', None, a.port, max(a.wait, 0) + 20)
+        state = (j or {}).get('state')
+        err = ((j or {}).get('error') or {})
+        print(f'job {jid}: {state}' + (f' ({err.get("kind")}: {err.get("message")})' if err else ''))
+        if state in ('running', 'queued', 'compiling'):
+            print('revit: still running after the wait: it is inside a call Revit cannot interrupt, or an open dialog blocks it (revit status, revit dialog)'); return 3
+        return 0
+    if a.cmd == 'run':
+        code = a.code if a.code is not None else open(a.file).read()
+        eng = a.engine or ({'.py': 'ironpython2', '.py3': 'cpython3'}.get(os.path.splitext(a.file or '')[1], 'roslyn'))
+        pol = a.policy if not a.policy.startswith('respond:') else {'respond': a.policy.split(':', 1)[1]}
+        if a.timeout > 600: print('revit: the agent allows at most 600 s per job; using 600', file=sys.stderr)
+        return show_job(run_job(sh, eng, code, a.port, min(a.timeout, 600) * 1000, a.session, pol), a.json)
+    if a.cmd == 'dialog':
+        if a.press:
+            st, o = call(sh, 'POST', '/v1/dialog/respond', {'button': a.press}, a.port, 20)
+        else: st, o = call(sh, 'GET', '/v1/dialog', None, a.port, 20)
+        print(json.dumps(o, indent=1)); return 0 if st == 200 else 1
+    if a.cmd == 'watch':
+        if a.action == 'start': return show_job(rc(WATCH_CS['start']), a.json)
+        if a.action == 'stop':
+            return show_job(rc('var k="revit-cli-watch"; AppDomain.CurrentDomain.SetData(k, null); Console.WriteLine("stopped (handler stays attached but records nowhere until the next start; restart Revit to remove it)");'), a.json)
+        j = rc(WATCH_CS['peek']); out = j.get('output', ''); print('watching' if 'NOT_WATCHING' not in out else 'not watching'); return 0
+    if a.cmd == 'changes':
+        j = rc(WATCH_CS['peek' if a.keep else 'changes'])
+        if not j.get('ok'): return show_job(j, a.json)
+        out = j.get('output', '')
+        if 'NOT_WATCHING' in out: die('not watching: run `revit watch start` first', 1)
+        rows = [l.split('\t') for l in out.splitlines() if l.strip()]
+        if a.json: print(json.dumps([dict(zip(['time', 'doc', 'transactions', 'operation', 'change', 'id', 'category', 'name'], r)) for r in rows], indent=1)); return 0
+        if not rows: print('no changes'); return 0
+        for r in rows: print('  '.join(r))
+        print(f'-- {len(rows)} element change(s)'); return 0
+    if a.cmd == 'raw':
+        st, o = call(sh, a.method.upper(), a.path, json.loads(a.body) if a.body else None, a.port, 60)
+        print(json.dumps(o, indent=1) if not isinstance(o, str) else o); return 0 if st < 400 else 1
+
+if __name__ == '__main__': sys.exit(main() or 0)

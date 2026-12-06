@@ -55,10 +55,13 @@ if [ "${SPICE:-0}" = 1 ]; then
   SPICEFLAGS="-spice unix=on,addr=/tmp/spice-$NAME.sock,disable-ticketing=on,gl=off"
   [ "${SPICE_MC:-0}" = 1 ] && export SPICE_DEBUG_ALLOW_MC=1
 fi
+# Firmware: OVMF (single file, -bios) by default; OVMF_VARS=<vars file> switches to a split code+vars pair (pflash, vars copied per VM)
+OVMF=${OVMF:-/usr/share/ovmf/OVMF.fd}
+if [ -n "${OVMF_VARS:-}" ]; then cp -f "$OVMF_VARS" "$TMPDIR/$NAME.vars.fd"; FW="-drive if=pflash,format=raw,unit=0,readonly=on,file=$OVMF -drive if=pflash,format=raw,unit=1,file=$TMPDIR/$NAME.vars.fd"; else FW="-bios $OVMF"; fi
 qemu-system-x86_64 -name "$NAME" -machine $MACHOPT -nodefaults -display none -enable-kvm \
   -cpu ${CPU:-host,hv_vendor_id=nvidiagpu,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_vpindex,hv_runtime,hv_time,hv_synic,hv_stimer,hv_tlbflush,hv_ipi}$CPUX \
   -smp $SMPARG -m ${MEM:-32G} -nic none -rtc $RTC $EXTRA -global PIIX4_PM.disable_s3=1 -global ICH9-LPC.disable_s3=1 $SNAPFLAG \
-  $DISK -bios /usr/share/ovmf/OVMF.fd \
+  $DISK $FW \
   -device qxl-vga,vgamem_mb=32 -device vhost-vsock-pci,guest-cid=$CID \
   $GPUFLAGS $SPICEFLAGS $BALLOONFLAGS \
   -qmp unix:/tmp/qmp-$NAME.sock,server=on,wait=off \

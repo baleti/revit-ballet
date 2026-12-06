@@ -294,4 +294,12 @@
         <AddInId>CD8C8F66-E432-4267-AA58-B0731CDC7135</AddInId>
         <VendorId>revit-ballet</VendorId>
     </AddIn>
+    <AddIn Type="Command">
+        <Name>revit-ballet</Name>
+        <Assembly>revit-ballet.dll</Assembly>
+        <FullClassName>RevitBallet.Commands.DwgToDetailFamily</FullClassName>
+        <AddInId>C5C6E24B-43F1-4B35-8E5E-7E08688463EB</AddInId>
+        <VendorId>revit-ballet</VendorId>
+        <Description>DWG to detail-item family: converts a DWG (or the selected linked import) into a Detail Item .rfa with detail curves, filled regions and one line style per layer.</Description>
+    </AddIn>
 </RevitAddIns>

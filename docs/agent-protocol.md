@@ -263,6 +263,15 @@ New clients should use `/v1`. The shims are removed no earlier than protocol ver
 - Release builds sign the host and each engine assembly separately.
 
 
+## Cancelling a job
+
+`DELETE /v1/jobs/{id}` (CLI: `revit cancel [id]`) or a job timeout asks the job to stop. Nothing is aborted from outside, so Revit is never left half-changed:
+
+- **C# (Roslyn):** before compiling, the engine inserts a cancellation check at the top of every loop body, method, local function, lambda and catch block, so any script stops at its next check without the author doing anything. The script unwinds like an exception: `finally` blocks run and a `Transaction` in a `using` block rolls back. A catch block checks too, so `catch (Exception)` cannot swallow a cancellation. Insertions never add a line break, so diagnostics keep their line numbers. If the instrumented script does not compile (for example an expression-tree lambda), the original runs and the job reports the warning `cancel-not-instrumented`.
+- **Python:** the interpreter is interrupted between instructions (see Engines).
+- **Long Revit operations** (regeneration, opening or loading a view or link, exports): a script inside one native call reaches no check of its own, so the agent cancels the operation through `Application.ProgressChanged` (`ProgressChangedEventArgs.Cancel()`) while the running job has a cancel request.
+- Not stoppable: a call that reports no progress, a modal dialog (answer it, see Modal dialogs) and unbounded recursion (a stack overflow ends the process before any check).
+
 ## Watchdog
 
 Compiling runs on its own thread, so a hung compiler never blocks the queue. A compile is declared hung when its thread has used

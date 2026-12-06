@@ -44,6 +44,7 @@ namespace RevitBallet.Commands.Agent
             core = new AgentCore(new ExternalEventBridge(uiEvent), new RevitEnvironment(), new EngineLoaderSource());
             core.AgentInfo = new JObject { ["build"] = build, ["loadedFrom"] = loadedFrom };
             RevitDialogs.Attach(app);
+            RevitProgress.Attach(app, () => core.RunningJobCancelRequested);
             core.Start();
             AgentLog.Write($"[AGENT] runtime {build} started (loaded from {loadedFrom})");
         }
@@ -69,6 +70,7 @@ namespace RevitBallet.Commands.Agent
         public void Detach(object uiApplication)
         {
             try { RevitDialogs.Detach((UIApplication)uiApplication); } catch { }
+            try { RevitProgress.Detach(); } catch { }
             core.Stop();
             try { uiEvent.Dispose(); } catch { }
             AgentLog.Write($"[AGENT] runtime {build} detached");

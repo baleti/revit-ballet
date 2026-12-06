@@ -73,7 +73,7 @@ Globals: C# `UIApp`, `UIDoc`, `Doc`, `Out`, `Cancel`; Python `uiapp`, `uidoc`, `
 
 **Dialogs:** a modal dialog open >1.5 s is reported on the job (`blockedBy`, `dialogs`, SSE `dialog`) and in `/v1/info` (`ui.modalDialog`); job option `dialogPolicy` = `report` (default) | `fail` | `{"respond":"OK"}`. A script that opens its own dialog is reported while it runs, not after the timeout.
 
-**Timeouts:** default 30 s of run time (`timeoutMs`, max 600000). A script stuck in a modal dialog reports `blocked_by_dialog` with the dialog title. Scripts can be stopped cooperatively through `Cancel` / `cancel.is_set()`; Python engines also stop hot loops.
+**Timeouts:** default 30 s of run time (`timeoutMs`, max 600000). A script stuck in a modal dialog reports `blocked_by_dialog` with the dialog title. `DELETE /v1/jobs/{id}` / `revit cancel` stops a job: C# scripts get cancellation checks inserted automatically in every loop, method, lambda and catch block (`agents/roslyn/CancelRewriter.cs`), long Revit operations are cancelled through `ProgressChanged` (`commands/Agent/Revit/RevitProgress.cs`), Python engines stop hot loops. Details: `docs/agent-protocol.md`.
 
 ## Error Handling
 

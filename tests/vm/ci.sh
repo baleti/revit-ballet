@@ -24,7 +24,7 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
 _cid=${CI_CID:-}; _mem=${CI_MEM:-}; _smp=${CI_SMP:-}   # variables given on the command line beat ci.env (several VMs side by side need their own CID)
-[ -f "$HERE/ci.env" ] && . "$HERE/ci.env"
+CI_ENVF=${CI_ENV:-$HERE/ci.env}; [ -f "$CI_ENVF" ] && . "$CI_ENVF"
 [ -n "$_cid" ] && CI_CID=$_cid; [ -n "$_mem" ] && CI_MEM=$_mem; [ -n "$_smp" ] && CI_SMP=$_smp
 CI_VM_DIR=${CI_VM_DIR:-/srv/vm/win}
 CI_BASELINE=${CI_BASELINE:-baseline-before-revit-ballet.qcow2}
@@ -110,8 +110,18 @@ EOF
 h2 "cat > $RD/start-vm.sh" < "$HERE/start-vm.sh"
 h2 "cat > $RD/balloon-autoscale.py" < "$HERE/balloon-autoscale.py"
 log "booting overlay VM"
-h2 "VM_DIR=$CI_VM_DIR NAME=ci-$ID CID=$CI_CID GPU=$GPU BALLOON=$CI_BALLOON MEM=${CI_MEM:-6G} SMP=${CI_SMP:-4} IMG=runs/$ID/disk.qcow2 bash $RD/start-vm.sh" || { log "VM failed to start"; exit 1; }
-up=0; for _ in $(seq 1 60); do h2 "$RD/gssh echo up" 2>/dev/null | grep -q up && { up=1; break; }; sleep 5; done
+h2 "OVMF=${CI_OVMF:-/usr/share/ovmf/OVMF.fd} OVMF_VARS=${CI_OVMF_VARS:-} TMPDIR=${CI_TMPDIR:-/srv/vm/tmp} VM_DIR=$CI_VM_DIR NAME=ci-$ID CID=$CI_CID GPU=$GPU BALLOON=$CI_BALLOON MEM=${CI_MEM:-6G} SMP=${CI_SMP:-4} IMG=runs/$ID/disk.qcow2 bash $RD/start-vm.sh" || { log "VM failed to start"; exit 1; }
+# The eval baseline's autologon can fail (expired password): then nothing answers until someone logs on at the console. If a password file
+# exists (CI_PASSWORD_FILE, default ~/.config/revit-ballet/vm-password, never in the repo), log on through QMP once, after the boot had 120 s (the expired-password dialog appears about 110 s in).
+CI_PASSWORD_FILE=${CI_PASSWORD_FILE:-$HOME/.config/revit-ballet/vm-password}; LOGGED=0
+up=0; for n in $(seq 1 60); do
+  h2 "$RD/gssh echo up" 2>/dev/null | grep -q up && { up=1; break; }
+  if [ "$n" = 24 ] && [ "$LOGGED" = 0 ] && [ -r "$CI_PASSWORD_FILE" ]; then
+    log "no ssh after 120 s: console logon through QMP"; LOGGED=1
+    h2 "cat > $RD/console-login.sh" < "$HERE/console-login.sh"; h2 "bash $RD/console-login.sh /tmp/qmp-ci-$ID.sock" < "$CI_PASSWORD_FILE"
+  fi
+  sleep 5
+done
 [ "$up" = 1 ] || { record "FAIL boot: guest ssh not reachable after 5 min"; exit 1; }
 log "guest is up"
 

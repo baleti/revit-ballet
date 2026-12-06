@@ -136,6 +136,88 @@ namespace RevitBallet.Engines.Tests
             Assert.Equal("h\u00e9llo \u20ac", Convert.ToString(o.Value));
         }
 
+        // ---- cancellation points inserted by the Roslyn engine (CancelRewriter): no script has to check Cancel itself ----
+
+        private static Outcome Cancelled(string code) => EngineHarness.Run(Engine("roslyn"), code, cancelAfterMs: 400, hardLimitMs: 15000);
+
+        [Theory]
+        [InlineData("while (true) { }")]
+        [InlineData("for (long i = 0; ; i++) { var x = i * 2; }")]
+        [InlineData("foreach (var i in System.Linq.Enumerable.Range(0, int.MaxValue)) { var x = i * 2; }")]
+        [InlineData("do { } while (true);")]
+        [InlineData("while (true) ;")]
+        [InlineData("int n = 0; while (true) n++;")]
+        public void Roslyn_stops_a_loop_that_never_checks_Cancel(string code)
+        {
+            var o = Cancelled(code);
+            Assert.True(o.Compile.Success, o.FirstError?.Message);
+            Assert.NotNull(o.Run);
+            Assert.Equal("cancelled", o.Run.ErrorKind);
+        }
+
+        [Fact]
+        public void Roslyn_stops_a_slow_expression_lambda_inside_LINQ()
+        {
+            var o = Cancelled("return System.Linq.Enumerable.Range(0, int.MaxValue).Where(i => i % 7 == 3).Select(i => i * 2).Count();");
+            Assert.True(o.Compile.Success, o.FirstError?.Message);
+            Assert.Equal("cancelled", o.Run.ErrorKind);
+        }
+
+        [Fact]
+        public void Roslyn_stops_loops_inside_local_functions_and_lambdas()
+        {
+            var o = Cancelled("long F() { long n = 0; while (true) { n++; } } Func<long> g = () => F(); return g();");
+            Assert.True(o.Compile.Success, o.FirstError?.Message);
+            Assert.NotNull(o.Run);
+            Assert.False(o.Run.Ok);
+        }
+
+        [Fact]
+        public void Roslyn_cancellation_cannot_be_swallowed_by_a_catch_block()
+        {
+            var o = Cancelled("try { while (true) { } } catch (Exception) { } return 1;");
+            Assert.True(o.Compile.Success, o.FirstError?.Message);
+            Assert.Equal("cancelled", o.Run.ErrorKind);
+        }
+
+        [Fact]
+        public void Roslyn_runs_finally_blocks_when_cancelled()
+        {
+            var o = Cancelled("try { while (true) { } } finally { Out.WriteLine(\"cleanup ran\"); }");
+            Assert.Equal("cancelled", o.Run.ErrorKind);
+            Assert.Contains("cleanup ran", o.Output);
+        }
+
+        [Fact]
+        public void Roslyn_instrumentation_keeps_results_and_void_lambdas_working()
+        {
+            var o = EngineHarness.Run(Engine("roslyn"), "var l = new List<int> { 1, 2, 3 }; l.ForEach(x => Out.WriteLine(x)); return l.Select(x => x * 2).Sum();");
+            Assert.True(o.Ok, o.Run?.ErrorMessage ?? o.FirstError?.Message);
+            Assert.Equal(12, Convert.ToInt32(o.Value));
+            Assert.Contains("2", o.Output);
+            Assert.DoesNotContain(o.Compile.Diagnostics, d => d.Id == "cancel-not-instrumented");
+        }
+
+        [Fact]
+        public void Roslyn_compile_errors_keep_their_line_number_after_instrumentation()
+        {
+            var o = EngineHarness.Run(Engine("roslyn"), "var a = 1;\nforeach (var i in new[] { 1, 2 }) { a += i; }\nvar b = nope;\nreturn a;");
+            Assert.False(o.Compile.Success);
+            Assert.Equal(3, o.FirstError.Line);
+        }
+
+        [Fact]
+        public void Roslyn_sessions_still_carry_state_with_instrumented_scripts()
+        {
+            var e = Engine("roslyn");
+            var s = new EngineSession { Name = "cancel-rewrite" };
+            var a = EngineHarness.Run(e, "int total = 0; for (int i = 1; i <= 4; i++) { total += i; }", s);
+            Assert.True(a.Ok, a.Run?.ErrorMessage ?? a.FirstError?.Message);
+            var b = EngineHarness.Run(e, "foreach (var k in new[] { 10 }) { total += k; } return total;", s);
+            Assert.True(b.Ok, b.Run?.ErrorMessage ?? b.FirstError?.Message);
+            Assert.Equal(20, Convert.ToInt32(b.Value));
+        }
+
         [Fact]
         public void Roslyn_scripts_can_use_common_framework_types()
         {

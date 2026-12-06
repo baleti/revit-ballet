@@ -109,16 +109,70 @@ namespace RevitBallet.Engines.Roslyn
             }
         }
 
+        private Script<object> Create(string src, SessionState state)
+        {
+            return state != null && state.State != null
+                ? state.State.Script.ContinueWith(src, Options())
+                : CSharpScript.Create(src, Options(), typeof(Globals), loader);
+        }
+
+        /// <summary>
+        /// Compiles the script with a cancellation point in every loop, method, lambda and catch block (see <see cref="CancelRewriter"/>), so that
+        /// cancelling a job stops any script, not only one that checks <c>Cancel</c> itself. Returns false (with the reason) when that is not
+        /// possible; the caller then compiles the script unchanged. A script with nothing to instrument returns false and no reason.
+        /// </summary>
+        private bool TryInstrumented(string code, SessionState state, CancellationToken cancel, out Script<object> script, out IReadOnlyList<Diagnostic> diags, out string skipped)
+        {
+            script = null; diags = null; skipped = null;
+            CancelRewriter.Result r;
+            try { r = CancelRewriter.Rewrite(code); }
+            catch (Exception ex) { skipped = "rewrite failed: " + ex.GetType().Name; return false; }
+            if (r.Inserted == 0) return false;
+            var s = Create(r.Text, state);
+            var d = s.GetCompilation().GetDiagnostics(cancel);
+            if (d.Any(x => x.Severity == DiagnosticSeverity.Error))
+            {
+                // A lambda that returns void cannot "return expr": rewrite those as a statement and try once more.
+                var voids = new HashSet<int>();
+                foreach (var e in d.Where(x => x.Severity == DiagnosticSeverity.Error && x.Id == "CS8030"))
+                {
+                    int ordinal = CancelRewriter.LambdaOrdinalAt(r.Text, e.Location.SourceSpan.Start);
+                    if (ordinal >= 0) voids.Add(ordinal);
+                }
+                if (voids.Count > 0)
+                {
+                    var r2 = CancelRewriter.Rewrite(code, voids);
+                    s = Create(r2.Text, state);
+                    d = s.GetCompilation().GetDiagnostics(cancel);
+                }
+                if (d.Any(x => x.Severity == DiagnosticSeverity.Error))
+                {
+                    // The same errors without instrumentation mean a genuine compile error: report those, not ours.
+                    var plain = Create(code, state);
+                    var pd = plain.GetCompilation().GetDiagnostics(cancel);
+                    if (pd.Any(x => x.Severity == DiagnosticSeverity.Error)) { script = plain; diags = pd; return true; }
+                    skipped = d.First(x => x.Severity == DiagnosticSeverity.Error).Id;
+                    return false;
+                }
+            }
+            script = s; diags = d; return true;
+        }
+
         private EngineCompileResult CompileCore(string code, EngineSession session, CancellationToken cancel)
         {
             var result = new EngineCompileResult();
             try
             {
                 var state = session != null && session.Name != null ? (session.State as SessionState ?? (SessionState)(session.State = new SessionState())) : null;
-                Script<object> script = state != null && state.State != null
-                    ? state.State.Script.ContinueWith(code, Options())
-                    : CSharpScript.Create(code, Options(), typeof(Globals), loader);
-                var diags = script.GetCompilation().GetDiagnostics(cancel);
+                Script<object> script; IReadOnlyList<Diagnostic> diags; string skipped;
+                if (!TryInstrumented(code, state, cancel, out script, out diags, out skipped))
+                {
+                    script = Create(code, state);
+                    diags = script.GetCompilation().GetDiagnostics(cancel);
+                    if (skipped != null)
+                        result.Diagnostics.Add(new EngineDiagnostic { Severity = "warning", Id = "cancel-not-instrumented", Message =
+                            "the script could not be prepared for cancellation (" + skipped + "); it only stops if it checks Cancel itself" });
+                }
                 foreach (var d in diags.Where(d => d.Severity >= DiagnosticSeverity.Warning))
                 {
                     var pos = d.Location.GetLineSpan().StartLinePosition;
@@ -149,6 +203,7 @@ namespace RevitBallet.Engines.Roslyn
                 var g = c.Globals;
                 g.UIApp = (UIApplication)ctx.UIApp; g.UIDoc = (UIDocument)ctx.UIDoc; g.Doc = (Document)ctx.Doc;
                 g.Out = ctx.Out; g.Cancel = ctx.Cancel;
+                CancelGuard.Set(ctx.Cancel);
                 ScriptState<object> state = c.Session != null && c.Session.State != null
                     ? c.Script.RunFromAsync(c.Session.State, e => false, ctx.Cancel).GetAwaiter().GetResult()
                     : c.Script.RunAsync(g, e => false, ctx.Cancel).GetAwaiter().GetResult();
@@ -171,6 +226,6 @@ namespace RevitBallet.Engines.Roslyn
 
         public void ResetSession(EngineSession session) { if (session != null) session.State = null; }
 
-        public void Abort(EngineContext context) { /* Roslyn scripts can only stop cooperatively through the Cancel token */ }
+        public void Abort(EngineContext context) { /* nothing to force: scripts stop at the cancellation points CancelRewriter inserted, or at their own Cancel checks */ }
     }
 }
