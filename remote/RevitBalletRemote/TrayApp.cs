@@ -217,6 +217,7 @@ namespace RevitBalletRemote
         /// the job and tell only what went wrong (a quiet success is the normal case for a hotkey).</summary>
         private void InvokeLocal(RemoteRow row)
         {
+            LauncherLog.Write("InvokeLocal " + row.Command + " port " + row.Port);
             int pid = 0; int.TryParse(row.Fields.ContainsKey("pid") ? (string)row.Fields["pid"] : "0", out pid);
             Task.Run(() =>
             {
@@ -228,6 +229,7 @@ namespace RevitBalletRemote
                     if (dlg != null) { Tell(what, "Revit is showing the dialog \"" + (string)dlg["title"] + "\". Close it, then run the command again.", ToolTipIcon.Warning); return; }
                     ui.BeginInvoke((Action)(() => FocusRevit(pid)));
                     var job = LocalAgent.Submit(row);
+                    LauncherLog.Write("submitted: " + job.ToString(Newtonsoft.Json.Formatting.None));
                     var err = job["error"] as JObject;
                     string id = (string)job["id"];
                     if (id == null) { Tell(what, err == null ? "Revit did not accept the command" : (string)err["message"], ToolTipIcon.Error); return; }

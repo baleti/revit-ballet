@@ -68,10 +68,12 @@ namespace RevitBalletRemote
             win.Closed += (s, e) =>
             {
                 current = null;
+                LauncherLog.Write("window closed, accepted=" + win.WasAccepted + ", selected=" + session.SelectedEntries().Count + ", view=" + session.View.Count);
                 if (!win.WasAccepted) return;
                 var picked = session.SelectedEntries().FirstOrDefault() ?? (session.View.Count > 0 ? session.View[0] : null);
                 RemoteRow row;
-                if (picked != null && byEntry.TryGetValue(picked, out row)) Raise(row);
+                if (picked != null && byEntry.TryGetValue(picked, out row)) { LauncherLog.Write("invoke " + row.Command + " port " + row.Port); Raise(row); }
+                else LauncherLog.Write("accepted but no row resolved");
             };
             win.Show();
             Foreground(win);

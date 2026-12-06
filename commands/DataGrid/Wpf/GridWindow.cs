@@ -135,10 +135,10 @@ namespace RevitBallet.Commands.GridUi
             session.Changed += RefreshStatus;
             grid.RowActivated += (r, c) => Accept();
             PreviewKeyDown += OnPreviewKeyDown;
-            // The window has no frame: Win (the "mod" key) or Alt held + left button drag anywhere moves it, as in a Linux window manager.
+            // The window has no frame: Win (the "mod" key), Alt or Shift held + left button drag anywhere moves it, as in a Linux window manager.
             PreviewMouseLeftButtonDown += (s2, e2) =>
             {
-                if ((Keyboard.Modifiers & (ModifierKeys.Windows | ModifierKeys.Alt)) == 0 || e2.ButtonState != MouseButtonState.Pressed) return;
+                if ((Keyboard.Modifiers & (ModifierKeys.Windows | ModifierKeys.Alt | ModifierKeys.Shift)) == 0 || e2.ButtonState != MouseButtonState.Pressed) return;
                 e2.Handled = true;
                 try { DragMove(); } catch { }
             };
