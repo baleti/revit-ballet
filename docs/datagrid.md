@@ -110,7 +110,7 @@ CustomGUIs.DataGridNavigator(gridData, columns, initialSelectionIndices,
     onEditsApplied: () => ViewDataCache.InvalidateDocument(doc, "views"));
 ```
 
-* Enter, double click and Space-next call the action with the selection *inside a valid API context*; the grid stays open.
+* Enter and double click call the action with the selection *inside a valid API context*, then close the grid. Ctrl+Space (outside edit mode) runs the same action and keeps the grid open; in edit mode Ctrl+Space / Ctrl+S apply the edits and select the rows, also keeping it open.
 * In edit mode every paste or advanced edit is applied to the model at once in one transaction (`ApplyCellEditsToEntities`), then
   `onEditsApplied` runs. Only one grid can be in edit mode at a time because the pending-edit state is shared.
 * Entries are tagged with the document the grid was opened for (`__Document`), so switching documents cannot send edits to the wrong one;

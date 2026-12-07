@@ -79,11 +79,14 @@ namespace RevitBallet.Commands.GridUi
             frame.BorderThickness = new Thickness(1);
             frame.BorderBrush = brush;
             int ringT = total - 1;
+            frame.CornerRadius = new CornerRadius(CornerR() > 0 ? CornerR() - 0.5 : 0);
             if (ringT <= 0) { if (ring != null && ring.IsVisible) ring.Hide(); return; }
             EnsureRing();
             ringBorder.BorderBrush = brush;
             ringBorder.BorderThickness = new Thickness(ringT);
-            ringBorder.CornerRadius = new CornerRadius(0);            // square, like the grid window itself
+            double rIn = CornerR();                                    // 0 where Windows draws square corners (Windows 10, maximised), 8 DIP on Windows 11
+            frame.CornerRadius = new CornerRadius(rIn > 0 ? rIn - 0.5 : 0);        // the hairline follows the window's own rounding
+            ringBorder.CornerRadius = new CornerRadius(rIn > 0 ? rIn + ringT : 0); // the outer ring hugs it: inner radius + ring thickness
             ringThickness = ringT;
             if (!ring.IsVisible)
             {
@@ -716,6 +719,13 @@ namespace RevitBallet.Commands.GridUi
                 if (SelectInRevit != null && rows.Count > 0) SelectInRevit(rows);
                 return;
             }
+            // Ctrl+Space outside edit mode: run the same action as Enter on the highlighted rows, but keep the window open (Enter closes it)
+            if (!ApplyOnDemand && k == Key.Space && ctrlNow && !shiftNow && !altNow)
+            {
+                e.Handled = true;
+                Accept(keepOpen: true);
+                return;
+            }
             var res = target.HandleKey(Map(k), GridControl.ToMods(Keyboard.Modifiers), focus, DeleteHandler != null);
             if (!res.Handled) return;
             e.Handled = true;
@@ -778,12 +788,17 @@ namespace RevitBallet.Commands.GridUi
             if (DeleteHandler(victims)) session.RemoveEntries(victims);
         }
 
-        public void Accept()
+        /// <summary>True while an Accepted handler runs for Ctrl+Space (act on the rows, keep the window open) rather than Enter (act, then close).</summary>
+        public bool KeepOpenRequested { get; private set; }
+
+        public void Accept(bool keepOpen = false)
         {
             FlushSearch();
             WasAccepted = true;
+            KeepOpenRequested = keepOpen;
             var h = Accepted; if (h != null) h();
-            if (!Modeless) Close();
+            KeepOpenRequested = false;
+            if (!Modeless && !keepOpen) Close();
         }
 
         public void RequestCancel()
@@ -815,10 +830,16 @@ namespace RevitBallet.Commands.GridUi
             [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
         }
 
+        // Windows 11 rounds top-level windows by 8 effective pixels (4 for "small"); Windows 10 ignores the request and returns an error, and a
+        // maximised or snapped-full window is drawn square. So: rounded when DWM accepted DWMWA_WINDOW_CORNER_PREFERENCE and we are in Normal state.
+        bool dwmRounds;
         void RoundCorners()
         {
-            try { int pref = 2; Dwm.DwmSetWindowAttribute(Handle, 33, ref pref, 4); } catch { }
+            try { int pref = 2; dwmRounds = Dwm.DwmSetWindowAttribute(Handle, 33, ref pref, 4) == 0; } catch { dwmRounds = false; }
         }
+
+        /// <summary>Corner radius of the window in DIPs as Windows will draw it right now (0 = square).</summary>
+        double CornerR() { return dwmRounds && WindowState == WindowState.Normal ? 8 : 0; }
 
         /// <summary>Size to the content (columns and rows) and centre on the given work area (device pixels), or span all of it.</summary>
         public void PlaceOn(System.Drawing.Rectangle workArea, bool span)

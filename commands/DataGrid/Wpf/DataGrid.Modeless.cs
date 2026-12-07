@@ -121,7 +121,8 @@ public partial class CustomGUIs
                 if (applyOnDemand) ApplyPendingInApiContext(grid, onEditsApplied);
                 if (onActivate != null) { try { onActivate(selected); } catch (Exception ex) { ReportModelessError("action", ex); } }
             });
-            if (closeOnActivate) win.Dispatcher.BeginInvoke(new Action(() => win.Close()));
+            // Enter always closes the grid; Ctrl+Space (KeepOpenRequested) acts on the rows and leaves it open
+            if (!win.KeepOpenRequested) win.Dispatcher.BeginInvoke(new Action(() => win.Close()));
         };
         if (applyOnDemand) win.ApplyRequested += () => ApplyEditsLive(grid, dispatcher, onEditsApplied);
         else win.EditsCommitted += () => ApplyEditsLive(grid, dispatcher, onEditsApplied);
