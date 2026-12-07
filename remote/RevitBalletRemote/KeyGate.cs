@@ -30,6 +30,8 @@ namespace RevitBalletRemote
         private readonly HashSet<uint> swallowedVk = new HashSet<uint>();
         private readonly Timer settle;
         private int pendingPid;
+        private int lastPassed;                                      // Environment.TickCount of the last plain letter let through to Revit, 0 = none
+        private const int RevitSequenceMs = 1000;
         private static readonly IntPtr OwnMark = (IntPtr)0x52425348;          // "RBSH": on every key this program types itself, never taken again
         // Test aid: a file next to the program makes keys typed by other programs (SendKeys, the VM test scripts) count as real ones.
         private readonly bool acceptInjected = System.IO.File.Exists(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "accept-injected"));
@@ -120,13 +122,19 @@ namespace RevitBalletRemote
             bool plain = ch != '\0' && ShortcutTable.IsPlainChar(ch);
             if (typed.Length == 0)
             {
-                if (!plain || !table.IsPrefixOrExact(ch.ToString())) return false;
+                if (!plain) { lastPassed = 0; return false; }
+                int now = Environment.TickCount == 0 ? 1 : Environment.TickCount;
+                // A letter that went to Revit a moment ago may be the first key of one of Revit's own sequences (MV, VG, ...): the next letter belongs to Revit too,
+                // even when it could start one of ours. Holding it back for our timeout made Revit's second key arrive too late.
+                bool revitMidSequence = lastPassed != 0 && unchecked(now - lastPassed) <= RevitSequenceMs;
+                if (revitMidSequence || !table.IsPrefixOrExact(ch.ToString())) { lastPassed = now; return false; }
+                lastPassed = 0;
                 Take(k.vkCode, ch, pid); return true;
             }
             if (plain && table.IsPrefixOrExact(typed.ToString() + ch)) { Take(k.vkCode, ch, pid); return true; }
             // not a continuation: what was typed so far belongs to Revit after all
             ReplayPending();
-            if (plain && table.IsPrefixOrExact(ch.ToString())) { Take(k.vkCode, ch, pid); return true; }
+            lastPassed = 0;           // the replayed key(s) are Revit's now, and this key continues them: it must not be held back again
             // the key itself follows the replay, in order (any held Ctrl/Alt is still down)
             swallowedVk.Add(k.vkCode);
             ui.BeginInvoke((Action)(() => Send(new[] { k.vkCode })));
