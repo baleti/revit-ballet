@@ -6,7 +6,7 @@
 # The shell part of the agent (commands/AgentShell.cs) and the installer are NOT reloadable: after changing those, reinstall and restart Revit.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/../.." && pwd)
-. "$HERE/ci.env"
+. "${CI_ENV:-$HERE/ci.env}"
 YEAR=2026; RUN=""; FULL=0; UNIT=1; BUILD=1
 FILTER='^(info|job-value|compile-error|runtime-error|revit-context|timeout|dialog-win32|reload|value-revit|ui-state)'
 while [ $# -gt 0 ]; do case $1 in
