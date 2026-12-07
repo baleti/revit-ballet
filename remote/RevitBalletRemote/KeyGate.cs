@@ -30,6 +30,7 @@ namespace RevitBalletRemote
         private readonly HashSet<uint> swallowedVk = new HashSet<uint>();
         private readonly Timer settle;
         private int pendingPid;
+        private int replayInFlight;                                  // keys handed back to Revit but not yet typed: later keys must queue behind them, or Revit sees them out of order
         private int lastPassed;                                      // Environment.TickCount of the last plain letter let through to Revit, 0 = none
         private const int RevitSequenceMs = 1000;
         private static readonly IntPtr OwnMark = (IntPtr)0x52425348;          // "RBSH": on every key this program types itself, never taken again
@@ -120,6 +121,13 @@ namespace RevitBalletRemote
             char ch = context ? KeyChar(k.vkCode) : '\0';
             if (acceptInjected) LauncherLog.Write("seq key vk=" + k.vkCode + " pid=" + pid + " mod=" + ModifierDown() + " typing=" + (pid != 0 && TextFocus.IsTyping(hwnd, pid)) + " ch=" + ch);
             bool plain = ch != '\0' && ShortcutTable.IsPlainChar(ch);
+            if (replayInFlight > 0 && context)
+            {
+                // keys we gave back to Revit are still on their way (typed on the UI thread): this one follows them in order, whatever it is
+                swallowedVk.Add(k.vkCode);
+                QueueSend(new[] { k.vkCode });
+                return true;
+            }
             if (typed.Length == 0)
             {
                 if (!plain) { lastPassed = 0; return false; }
@@ -137,7 +145,7 @@ namespace RevitBalletRemote
             lastPassed = 0;           // the replayed key(s) are Revit's now, and this key continues them: it must not be held back again
             // the key itself follows the replay, in order (any held Ctrl/Alt is still down)
             swallowedVk.Add(k.vkCode);
-            ui.BeginInvoke((Action)(() => Send(new[] { k.vkCode })));
+            QueueSend(new[] { k.vkCode });
             return true;
         }
 
@@ -170,7 +178,13 @@ namespace RevitBalletRemote
             settle.Stop();
             var keys = pendingVk.ToArray();
             typed.Clear(); pendingVk.Clear();
-            if (keys.Length > 0) { LauncherLog.Write("replay " + keys.Length + " key(s) to Revit"); ui.BeginInvoke((Action)(() => Send(keys))); }
+            if (keys.Length > 0) { LauncherLog.Write("replay " + keys.Length + " key(s) to Revit"); QueueSend(keys); }
+        }
+
+        private void QueueSend(uint[] keys)
+        {
+            replayInFlight++;
+            ui.BeginInvoke((Action)(() => { try { Send(keys); } finally { replayInFlight--; } }));
         }
 
         /// <summary>Types keys into the focused window as if pressed now. They are flagged as injected, so this hook lets them through.</summary>
