@@ -272,7 +272,7 @@ namespace RevitBalletRemote
 
         private void WatchJob(RemoteRow row, string id, string what)
         {
-            int failures = 0; bool toldBlocked = false; var started = Stopwatch.StartNew(); bool toldQueued = false;
+            int failures = 0; var started = Stopwatch.StartNew(); bool toldQueued = false;
             while (true)
             {
                 JObject job;
@@ -281,9 +281,9 @@ namespace RevitBalletRemote
                 string state = (string)job["state"];
                 if (state == "queued" || state == "compiling" || state == "running")
                 {
-                    if (!toldBlocked && job["blockedBy"] != null && job["blockedBy"].Type != JTokenType.Null)
-                    { toldBlocked = true; Tell(what, "blocked by a dialog: " + (string)(job["blockedBy"]["title"] ?? job["blockedBy"]), ToolTipIcon.Warning); }
-                    else if (!toldQueued && state == "queued" && started.ElapsedMilliseconds > 3000)
+                    // A dialog open while the job runs is normal here: the person who picked the command is at the keyboard and the command often shows
+                    // its own window (grids, prompts). Only agent clients that cannot see the screen need the "blocked by a dialog" report, so no toast for it.
+                    if (!toldQueued && state == "queued" && started.ElapsedMilliseconds > 3000)
                     { toldQueued = true; Tell(what, "waiting: Revit is busy with another job", ToolTipIcon.Info); }
                     System.Threading.Thread.Sleep(400);
                     continue;
