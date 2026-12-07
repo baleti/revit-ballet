@@ -90,6 +90,22 @@ The installer also writes to `%appdata%\revit-ballet\hot-reload\{year}\`. `Invok
       ...
 ```
 
+## Redeploying to a machine where Revit is open
+
+Revit does not need to be closed for changes that touch only Revit Ballet. Per component:
+
+| What changed | Do this | Takes effect |
+|---|---|---|
+| Commands, grid, any `revit-ballet.dll` code | `Build.sh`, run `installer.exe --quiet --hot-reload --shortcuts none --remote-picker keep` on the machine, then `POST /v1/admin/reload` (below) | the next command invocation; windows already open keep the old code, close and reopen them |
+| Agent runtime (`/v1`, jobs, engines loader) | same, the reload call swaps it | immediately |
+| Remote command picker | the installer refreshes the files and **stops the running picker**; quiet mode does not start it again, so run `%LOCALAPPDATA%\revit-ballet\remote-picker\RevitBalletRemote.exe` | when started |
+| Installed copy / next Revit start | the same installer run also stages `Addins\<year>\revit-ballet.update`, applied on the next Revit launch | next launch |
+
+* `--hot-reload` is what makes this work: the DLLs are also written to `%APPDATA%\revit-ballet\hot-reload\<year>\`, which is never locked. The installer's closing line "restart Revit to load updates" is generic and can be ignored with `--hot-reload`.
+* Pass `--shortcuts none` on machines that have moved to the picker: the quiet default (`auto`) puts the Revit Ballet entries back into `KeyboardShortcuts.xml`.
+* Reload call: `curl.exe -sk -X POST -H "X-Auth-Token: <token>" https://127.0.0.1:<port>/v1/admin/reload`, token from `%APPDATA%\revit-ballet\runtime\network\token`, port the first open one in 23717-23817 (one per Revit process, repeat per Revit). `200` answers `{"reloaded":true,"build","loadedFrom":"hot-reload","previousBuild"}`; check `loadedFrom` and that `build` changed. Windows PowerShell 5 `Invoke-WebRequest` fails the TLS handshake with the self-signed certificate; `curl.exe` works.
+* Build from the branch that has the work (the installer version and its `Removed N retired shortcuts` line show which one you have). A release `installer.exe` is the same file as a local `installer/bin/Release/installer.exe` of that commit.
+
 ## Output Examples
 
 ```
