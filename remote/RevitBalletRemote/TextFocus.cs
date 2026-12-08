@@ -24,6 +24,7 @@ namespace RevitBalletRemote
         {
             if (started) return;
             started = true;
+            if (Program.NoUia) { LauncherLog.Write("UI Automation focus tracking disabled (--no-uia after repeated crashes)"); return; }
             try { Automation.AddAutomationFocusChangedEventHandler(OnFocusChanged); }
             catch (Exception ex) { LauncherLog.Write("UI Automation focus tracking unavailable: " + ex.Message); }
         }
