@@ -314,7 +314,7 @@ public class SwitchViewInSession : IExternalCommand
                 UIDocument newUidoc = uiApp.OpenAndActivateDocument(targetDoc.PathName);
 
                 // Switch to the selected view (still suppressed to avoid intermediate view logging)
-                newUidoc.ActiveView = selectedView;
+                ActiveViewSwitcher.SetActiveView(newUidoc, selectedView);
 
                 // Resume logging
                 LogViewChanges.ResumeLogging();
@@ -345,7 +345,7 @@ public class SwitchViewInSession : IExternalCommand
         else
         {
             // Same document - just switch the view
-            activeUidoc.ActiveView = selectedView;
+            ActiveViewSwitcher.SetActiveView(activeUidoc, selectedView);
         }
 
         return Result.Succeeded;
