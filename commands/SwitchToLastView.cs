@@ -213,7 +213,7 @@ public class SwitchToLastView : IExternalCommand
                     diagnosticLines.Add($"    Setting active view to: {view.Name}");
 
                     // Switch to the view (still suppressed to avoid intermediate view logging)
-                    newUidoc.ActiveView = view;
+                    ActiveViewSwitcher.SetActiveView(newUidoc, view);
 
                     // Check transactions AFTER setting view
                     var txCheckAfterView = TransactionMonitor.CheckForOpenTransactions(uiApp);
@@ -269,7 +269,7 @@ public class SwitchToLastView : IExternalCommand
                 diagnosticLines.Add($"    Same document - just switching view");
 
                 // Same document - just switch the view
-                activeUidoc.ActiveView = view;
+                ActiveViewSwitcher.SetActiveView(activeUidoc, view);
 
                 diagnosticLines.Add($"SUCCESS: Switched to view {view.Name}");
                 WriteDiagnostic(diagnosticLines);

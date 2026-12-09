@@ -244,7 +244,7 @@ public class SwitchViewInDocument : IExternalCommand
         // Only switch view if no edits were made (stay in current view if editing)
         if (!editsWereApplied)
         {
-            uidoc.ActiveView = chosen.First();
+            ActiveViewSwitcher.SetActiveView(uidoc, chosen.First());
         }
 
         return Result.Succeeded;

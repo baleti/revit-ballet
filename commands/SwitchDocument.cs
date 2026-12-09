@@ -166,7 +166,7 @@ public class SwitchDocument : IExternalCommand
 
                 if (targetView != null)
                 {
-                    newUidoc.ActiveView = targetView;
+                    ActiveViewSwitcher.SetActiveView(newUidoc, targetView);
                     finalView = targetView;
                 }
             }
