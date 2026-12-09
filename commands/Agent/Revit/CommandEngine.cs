@@ -46,6 +46,7 @@ namespace RevitBallet.Commands.Agent
                 var sw = Stopwatch.StartNew();
                 Result r = command.Execute(data, ref message, elements);
                 CommandUsageTracker.Record(type.Name, r, sw.ElapsedMilliseconds);
+                RememberForRepeat(type);
                 if (!string.IsNullOrEmpty(message)) context.Out.WriteLine(message);
                 result.Value = r.ToString();
                 if (r == Result.Succeeded) result.Ok = true;
@@ -58,6 +59,18 @@ namespace RevitBallet.Commands.Agent
                 result.ErrorKind = "runtime"; result.ErrorMessage = inner.GetType().Name + ": " + inner.Message; result.ErrorStack = inner.StackTrace;
             }
             return result;
+        }
+
+        // Commands started from the remote picker must be repeatable with the repeat-last shortcut (QQ`),
+        // which replays the last line of the InvokeAddinCommand history file.
+        static void RememberForRepeat(Type type)
+        {
+            try
+            {
+                if (type.Name == "InvokeLastAddinCommand" || type.Name == "InvokeAddinCommand") return;
+                System.IO.File.AppendAllText(PathHelper.GetRuntimeFilePath("InvokeAddinCommand-history"), type.FullName + System.Environment.NewLine);
+            }
+            catch { }
         }
 
         public void ResetSession(EngineSession session) { }
