@@ -428,6 +428,48 @@ public class SelectByCategoriesInView : IExternalCommand
             });
         }
 
+        // Split the Walls category into Walls / Curtain Walls / Stacked Walls by WallKind
+        var wallsEntry = categoryList.FirstOrDefault(c =>
+            !(bool)c["IsDirectShape"] && c.ContainsKey("ElementIds") &&
+            c["CategoryId"] is ElementId cid && cid.AsLong() == (long)BuiltInCategory.OST_Walls);
+        if (wallsEntry != null)
+        {
+            var wallIds = (List<ElementId>)wallsEntry["ElementIds"];
+            var curtainIds = new List<ElementId>();
+            var stackedIds = new List<ElementId>();
+            var basicIds = new List<ElementId>();
+            foreach (ElementId wid in wallIds)
+            {
+                if (doc.GetElement(wid) is Wall w)
+                {
+                    if (w.WallType.Kind == WallKind.Curtain) curtainIds.Add(wid);
+                    else if (w.WallType.Kind == WallKind.Stacked) stackedIds.Add(wid);
+                    else basicIds.Add(wid);
+                }
+                else basicIds.Add(wid);
+            }
+
+            if (curtainIds.Count > 0 || stackedIds.Count > 0)
+            {
+                categoryList.Remove(wallsEntry);
+                void AddWallEntry(string name, List<ElementId> ids)
+                {
+                    if (ids.Count == 0) return;
+                    categoryList.Add(new Dictionary<string, object>
+                    {
+                        { "Name", name },
+                        { "Count", ids.Count },
+                        { "CategoryId", wallsEntry["CategoryId"] },
+                        { "IsDirectShape", false },
+                        { "ElementIds", ids }
+                    });
+                }
+                AddWallEntry(((Category)Category.GetCategory(doc, (ElementId)wallsEntry["CategoryId"]))?.Name ?? "Walls", basicIds);
+                AddWallEntry("Curtain Walls", curtainIds);
+                AddWallEntry("Stacked Walls", stackedIds);
+            }
+        }
+
         // Sort the list to keep Direct Shapes grouped with their parent categories
         categoryList = categoryList.OrderBy(c => ((string)c["Name"]).Replace("Direct Shapes: ", "")).ToList();
         
