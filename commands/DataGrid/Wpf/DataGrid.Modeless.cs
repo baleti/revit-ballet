@@ -103,7 +103,10 @@ public partial class CustomGUIs
         RevitEditHost host;
         var session = NewSession(entries, propertyNames, out host);
         session.SelectInitial(initialSelectionIndices);
+        int firstSelected = session.SelectedRows().DefaultIfEmpty(-1).First();
         var win = NewGridWindow(session, commandName, false, onDeleteEntries, host);
+        // the blocking grid scrolled the initial selection (e.g. the open sheet) into view; without this it is selected but off screen
+        if (firstSelected >= 0) win.Loaded += (s, e) => win.Grid.ScrollRowToCenter(firstSelected);
         win.Modeless = true;
         win.ApplyOnDemand = applyOnDemand;
         if (onSelectInRevit != null) win.SelectInRevit = rows => dispatcher.Post(app => { try { onSelectInRevit(rows); } catch (Exception ex) { ReportModelessError("select in Revit", ex); } });
