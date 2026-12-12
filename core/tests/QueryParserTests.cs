@@ -158,10 +158,24 @@ namespace RevitBallet.Core.Tests
         }
 
         [Fact]
-        public void NegationOnColumnAndOrderVerbsIsInertButConsumesItsArguments()
+        public void NegationOnOrderVerbsIsInertButConsumesItsArguments()
         {
-            var p = QueryParser.Parse("!/ft name !/s age !/rv");
-            Assert.Empty(p.ColumnOps); Assert.Null(p.Sort); Assert.False(p.Reverse); Assert.Empty(p.RowTerms);
+            var p = QueryParser.Parse("!/s age !/rv");
+            Assert.Null(p.Sort); Assert.False(p.Reverse); Assert.Empty(p.RowTerms);
+        }
+
+        [Fact]
+        public void NegatedColumnVerbKeepsTheColumnOpAndNegatesTheFollowingWord()
+        {
+            foreach (string q in new[] { "!/ft/sheet p2060", "!/ft sheet p2060" })
+            {
+                var p = QueryParser.Parse(q);
+                Assert.Equal("sheet", p.ColumnOps.Single().Path);
+                var t = p.RowTerms.Single();
+                Assert.True(t.Negated); Assert.Equal("p2060", t.Text);
+            }
+            var n = QueryParser.Parse("!/ft name !/s age");        // nothing follows to negate
+            Assert.Single(n.ColumnOps); Assert.Empty(n.RowTerms); Assert.Null(n.Sort);
         }
 
         [Fact]

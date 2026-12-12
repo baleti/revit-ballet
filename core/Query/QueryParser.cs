@@ -148,8 +148,11 @@ namespace RevitBallet.Core.Query
                             string path = null; bool via = false;
                             if (t.HasVia) { path = StripQuotes(t.Via); via = true; }
                             else if (i < tokens.Count && !tokens[i].IsVerb) path = StripQuotes(tokens[i++].Body);
-                            if (path != null && !t.Neg)          // negation is meaningless on column verbs: parsed (args consumed) but inert
+                            if (path != null)
                                 plan.ColumnOps.Add(new ColumnOp { Verb = t.Verb, Path = path, Via = via });
+                            // `!/ft/sheet p2060`: the column verb applies as usual and the ! negates the row word that follows it
+                            if (t.Neg && i < tokens.Count && !tokens[i].IsVerb && (tokens[i].Quoted || tokens[i].Body.Length == 0 || tokens[i].Body[0] != '/'))
+                                AddFilterValue(plan, tokens[i++], true);
                             break;
                         }
 

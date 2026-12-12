@@ -68,7 +68,12 @@
 
   <!-- UI-agnostic core logic (filter engine, sorting, naming) -->
   <ItemGroup>
-    <ProjectReference Include="..\core\RevitBallet.Core.csproj" />
+    <!-- Compiled INTO revit-ballet.dll (not referenced as RevitBallet.Core.dll): Revit loads a referenced assembly once at startup and
+         hot-reload cannot replace it, while source compiled in travels with the hot-reloaded revit-ballet.dll. The standalone
+         core project remains for the unit tests and the remote picker. -->
+    <Compile Include="..\core\**\*.cs" Exclude="..\core\bin\**;..\core\obj\**;..\core\tests\**" LinkBase="CoreSrc" />
+    <EmbeddedResource Include="..\tools\remote\probe.ps1" LogicalName="remote/probe.ps1" />
+    <EmbeddedResource Include="..\tools\remote\invoke.ps1" LogicalName="remote/invoke.ps1" />
     <!-- Contract shared with the script engines (agents/*); see docs/agent-protocol.md -->
     <ProjectReference Include="..\agents\abstractions\RevitBallet.Agents.Abstractions.csproj" />
   </ItemGroup>
