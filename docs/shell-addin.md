@@ -5,7 +5,7 @@ a ribbon button, the command picker) therefore runs the code of the DLL that was
 take effect without restarting Revit, the DLL that Revit instantiates commands from must hold no command logic.
 
 ```
-Revit ── manifest (revit-ballet.addin) ──► revit-ballet.shell.dll      generated stubs, ~12 KB, never changes with a deploy
+Revit ── manifest (revit-ballet.addin) ──► revit-ballet.shell.dll      ShellApplication + generated stubs, ~12 KB, the one DLL Revit loads
                                               │  ShellDispatch.Run("SelectByCategoriesInDocument", commandData, ...)
                                               ▼
                                   AgentRuntimeRegistry.Current          (revit-ballet.agents.abstractions.dll, shared)
@@ -15,11 +15,14 @@ Revit ── manifest (revit-ballet.addin) ──► revit-ballet.shell.dll     
                        (swapped by POST /v1/admin/reload; falls back to the installed copy)
 ```
 
+* The shell is the ONLY assembly in the manifest: its `ShellApplication` is the Application entry and loads `revit-ballet.dll` from its own
+  folder (`Assembly.LoadFrom` on .NET Framework, the shell's load context on .NET 8) and runs `RevitBalletApplication` from it. To Revit,
+  `revit-ballet.dll` is plain library code: one "Unsigned Add-In" prompt, and the same Location, dependency probing and `.update` migration as before.
 * `shell/` builds `revit-ballet.shell.dll` into `commands/bin/<year>/` (the installer ships it with the year's files). `shell/gen-stubs.py`
   generates one stub class per `<AddIn Type="Command">` of `installer/revit-ballet.addin`, namespace `RevitBallet.Shell`, copying each
   command's `TransactionMode` from its class in `commands/`. The manifest is the single source of truth: a command entry whose class is
   not in `commands/` fails the build.
-* `revit-ballet.dll` still hosts the Application (`RevitBalletApplication`), the HTTP server and `AgentShell`; those, and the shell
+* `revit-ballet.dll` still hosts the application logic (`RevitBalletApplication`, started by `ShellApplication`), the HTTP server and `AgentShell`; those, and the shell
   itself, are the only parts that need a Revit restart when they change. Commands, the data grid, `RevitBallet.Core` (net8 years), the
   agent runtime and everything the commands use are reloadable.
 * Statics now survive between command runs (they live in the runtime assembly until the next reload), unlike `InvokeAddinCommand`,
