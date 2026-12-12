@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\agents\Revit.props" />
+  <!-- The lean add-in Revit loads for every manifest command (shortcuts, ribbon, picker): generated stubs that forward to the hot-reloaded
+       runtime (RevitBallet.Agents.IAgentRuntime.RunCommand). No command logic lives here, so deploying new command code never needs a Revit
+       restart. Built next to revit-ballet.dll so the installer ships it with the year's files. See docs/shell-addin.md. -->
+  <PropertyGroup>
+    <AssemblyName>revit-ballet.shell</AssemblyName>
+    <RootNamespace>RevitBallet.Shell</RootNamespace>
+    <OutputPath>..\commands\bin\$(RevitYear)\</OutputPath>
+    <BaseIntermediateOutputPath>obj\</BaseIntermediateOutputPath>
+    <GeneratedStubs>$(MSBuildProjectDirectory)\obj\gen\Stubs.g.cs</GeneratedStubs>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(GeneratedStubs)" />
+    <ProjectReference Include="..\agents\abstractions\RevitBallet.Agents.Abstractions.csproj" />
+    <PackageReference Include="Revit_All_Main_Versions_API_x64" Version="$(RevitAPIVersion)" ExcludeAssets="runtime" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net472' OR '$(TargetFramework)' == 'net48'">
+    <Reference Include="System.Windows.Forms" />
+  </ItemGroup>
+  <!-- One stub per Command entry of installer/revit-ballet.addin (the manifest is the single source of truth) -->
+  <Target Name="GenerateStubs" BeforeTargets="CoreCompile;CoreGenerateAssemblyInfo">
+    <Exec Command="python3 gen-stubs.py &quot;$(GeneratedStubs)&quot;" WorkingDirectory="$(MSBuildProjectDirectory)" />
+  </Target>
+</Project>

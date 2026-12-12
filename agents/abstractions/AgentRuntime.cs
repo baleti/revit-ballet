@@ -25,8 +25,24 @@ namespace RevitBallet.Agents
         /// <summary>Revit UI thread, API context (the Idling event): run a queued job if one is waiting.</summary>
         void OnIdle(object uiApplication);
 
+        /// <summary>
+        /// Revit UI thread, command context: run the IExternalCommand called <paramref name="commandName"/> (a class of the runtime's own assembly) with the
+        /// given ExternalCommandData and ElementSet. This is how the lean shell add-in (revit-ballet.shell.dll) executes every shortcut, ribbon and
+        /// picker command: the code that runs is always the current runtime's, so a deploy needs no Revit restart.
+        /// </summary>
+        CommandRunResult RunCommand(string commandName, object commandData, object elements);
+
         /// <summary>Revit UI thread, API context: this runtime is being replaced or Revit is closing. Unsubscribe events, stop the worker.</summary>
         void Detach(object uiApplication);
+    }
+
+    /// <summary>Outcome of <see cref="IAgentRuntime.RunCommand"/>: Autodesk.Revit.UI.Result as its integer value, plus the command's message.</summary>
+    public sealed class CommandRunResult
+    {
+        public int Result { get; set; }
+        public string Message { get; set; }
+        /// <summary>False when the runtime has no command of that name (the shell then tells the user instead of failing silently).</summary>
+        public bool Found { get; set; } = true;
     }
 
     public sealed class LegacyReply

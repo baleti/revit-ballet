@@ -26,8 +26,8 @@ echo ""
 echo "Building commands for Revit 2026..2020..."
 FAILED=()
 for year in $(seq 2026 -1 2020); do
-    result=$(dotnet build "$COMMANDS_DIR" -c Release -p:RevitYear=$year 2>&1)
-    errors=$(echo "$result" | grep -oP '\d+(?= Error)' | head -1)
+    result=$(dotnet build "$COMMANDS_DIR" -c Release -p:RevitYear=$year 2>&1; dotnet build "$REPO_ROOT/shell" -c Release -p:RevitYear=$year 2>&1)
+    errors=$(echo "$result" | grep -oP '\d+(?= Error)' | awk '{s+=$1} END {print s+0}')
     if [ "${errors:-0}" -gt 0 ]; then
         FAILED+=("$year")
         echo "Revit $year: FAILED ($errors error(s))"

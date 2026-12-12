@@ -227,17 +227,14 @@ scp -i ~/.ssh/dev-vm-key installer/bin/Release/installer.exe daniel@192.168.231.
 ssh daniel@192.168.231.1 -i ~/.ssh/dev-vm-key 'powershell -NoProfile -Command "Start-Process .\installer.exe -ArgumentList \"--quiet\",\"--hot-reload\" -Wait -NoNewWindow"'
 ```
 
-### Hot-reload vs keyboard shortcuts — critical distinction
+### Hot-reload and keyboard shortcuts
 
-`--hot-reload` copies the DLL to `%APPDATA%\revit-ballet\hot-reload\{year}\`. **Only `InvokeAddinCommand` checks that folder** (it sets up an `AssemblyResolve` hook scoped to the invocation). Keyboard shortcuts bypass hot-reload entirely — Revit invokes them using the DLL it loaded at startup.
-
-**When Revit is running and the DLL is locked**, the installer falls back to an update-folder strategy: it copies the new DLL to `Addins\revit-ballet.update\` and rewrites the `.addin` manifest to point there. The next Revit startup picks this up automatically — **you do not need to close Revit before running the installer**.
-
-**What you DO need:** a full Revit restart (close the application, reopen it) after any deploy that renames or adds command classes. Until then, the running session still has the old DLL in memory and keyboard shortcuts will show "Wrong Full Class Name". `InvokeAddinCommand` works immediately via hot-reload without restart.
-
-Summary:
-- `InvokeAddinCommand` / `Q\`` — works immediately after deploy (hot-reload)
-- Keyboard shortcuts — require Revit restart after deploy
+Revit instantiates manifest commands (keyboard shortcuts, ribbon) from the add-in DLL it loaded at start, and that DLL can never be swapped.
+So every manifest command is a generated stub in `revit-ballet.shell.dll` (`shell/`) that forwards to the hot-reloaded runtime
+(`IAgentRuntime.RunCommand`). Deploy = build `commands`, copy `revit-ballet.dll` to `%APPDATA%\revit-ballet\hot-reload\<year>\`, `POST /v1/admin/reload`
+(`tools/hot-deploy.py`): shortcuts, the picker and Q` all run the new code at once. A Revit restart is needed only for the shell, the
+Application/server (`AgentShell.cs`, `RevitBallet.cs`, `Server.cs`), the contract, the installer, or a NEW manifest command.
+Details: `docs/shell-addin.md`. Never deploy from a different branch than the one the user runs (check `git worktree list`).
 
 ## VM Testing / CI
 

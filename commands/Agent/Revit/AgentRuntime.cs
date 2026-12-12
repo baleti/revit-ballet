@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Threading.Tasks;
+using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using Newtonsoft.Json.Linq;
 using RevitBallet.Agents;
@@ -66,6 +67,17 @@ namespace RevitBallet.Commands.Agent
         {
             var uidoc = app.ActiveUIDocument;
             core.RunReadyJob(app, uidoc, uidoc?.Document);
+        }
+
+        public CommandRunResult RunCommand(string commandName, object commandData, object elements)
+        {
+            var type = typeof(AgentRuntime).Assembly.GetType("RevitBallet.Commands." + commandName, false);
+            if (type == null || !typeof(IExternalCommand).IsAssignableFrom(type) || type.IsAbstract)
+                return new CommandRunResult { Found = false, Result = (int)Result.Failed, Message = "No command '" + commandName + "' in runtime " + build };
+            var cmd = (IExternalCommand)Activator.CreateInstance(type);
+            string message = "";
+            var result = cmd.Execute((ExternalCommandData)commandData, ref message, (ElementSet)elements);
+            return new CommandRunResult { Result = (int)result, Message = message };
         }
 
         public void Detach(object uiApplication)
