@@ -19,7 +19,7 @@ public class SelectByCategoriesInDocument : IExternalCommand
         
         // The document-wide category list walks every element, so it is cached against any model change (CacheKind.Model).
         // Rows hold only ids (DirectShapes included), never Elements. The selection merge below is not cached.
-        List<Dictionary<string, object>> categoryList = ModelCache.GetOrBuild(doc, "categoriesInDocument", CacheKind.Model, () =>
+        List<Dictionary<string, object>> categoryList = ModelCache.GetOrBuild(doc, "categoriesInDocument2", CacheKind.Model, () =>
         {
             // Build a unique set of category IDs and track Direct Shapes and regular elements separately.
             HashSet<ElementId> categoryIds = new HashSet<ElementId>();
@@ -174,6 +174,73 @@ public class SelectByCategoriesInDocument : IExternalCommand
                         builtList.Add(entry);
                     }
                 }
+            }
+
+            // Explicit Sections / Elevations / Callouts entries: every marker (section head,
+            // elevation mark, callout bubble) in the whole document.
+            {
+                var sectionIds = new List<ElementId>();
+                var elevationIds = new List<ElementId>();
+                var calloutIds = new List<ElementId>();
+
+                // Section heads and callout bubbles are "viewer" elements (OST_Viewers), NOT View
+                // objects. The matching View always has the viewer's id + 1 (name is the check).
+                List<View> allViews = new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>()
+                    .Where(x => !x.IsTemplate && !(x is ViewSheet)).ToList();
+                foreach (Element e in new FilteredElementCollector(doc)
+                    .OfCategory(BuiltInCategory.OST_Viewers)
+                    .WhereElementIsNotElementType())
+                {
+                    if (e is View) continue;
+                    View v = doc.GetElement((e.Id.AsLong() + 1).ToElementId()) as View;
+                    string viewerName = e.get_Parameter(BuiltInParameter.VIEW_NAME)?.AsString() ?? e.Name;
+                    if (v == null || v.Name != viewerName)
+                        v = allViews.FirstOrDefault(x => x.Name == viewerName);
+                    if (v == null || v.IsTemplate) continue;
+
+                    if (v.ViewType == ViewType.Section)
+                        sectionIds.Add(e.Id);
+                    else if (v.ViewType == ViewType.Elevation)
+                        continue;               // listed through their ElevationMarker below
+                    else
+                        calloutIds.Add(e.Id);   // plan/detail/etc. views drawn as callouts
+                }
+
+                foreach (Element e in new FilteredElementCollector(doc)
+                    .OfCategory(BuiltInCategory.OST_Callouts)
+                    .WhereElementIsNotElementType())
+                    calloutIds.Add(e.Id);
+
+                foreach (Element e in new FilteredElementCollector(doc)
+                    .OfClass(typeof(ElevationMarker)))
+                    elevationIds.Add(e.Id);
+
+                sectionIds = sectionIds.Distinct().ToList();
+                elevationIds = elevationIds.Distinct().ToList();
+                calloutIds = calloutIds.Distinct().ToList();
+
+                // Drop generic entries for these so nothing is listed twice
+                builtList.RemoveAll(c => c["CategoryId"] is ElementId cid2 &&
+                    !(bool)c["IsDirectShape"] &&
+                    (cid2.AsLong() == (long)BuiltInCategory.OST_Elev ||
+                     cid2.AsLong() == (long)BuiltInCategory.OST_Callouts ||
+                     cid2.AsLong() == (long)BuiltInCategory.OST_Sections));
+
+                void AddMarkerEntry(string name, BuiltInCategory bic, List<ElementId> ids)
+                {
+                    if (ids.Count == 0) return;
+                    builtList.Add(new Dictionary<string, object>
+                    {
+                        { "Name", name },
+                        { "Count", ids.Count },
+                        { "CategoryId", ((long)bic).ToElementId() },
+                        { "IsDirectShape", false },
+                        { "ElementIds", ids }
+                    });
+                }
+                AddMarkerEntry("Sections", BuiltInCategory.OST_Sections, sectionIds);
+                AddMarkerEntry("Elevations", BuiltInCategory.OST_Elev, elevationIds);
+                AddMarkerEntry("Callouts", BuiltInCategory.OST_Callouts, calloutIds);
             }
 
             // Add separate entries for Views, View Templates, and Sheets
