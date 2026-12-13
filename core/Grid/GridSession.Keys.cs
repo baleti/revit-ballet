@@ -77,7 +77,7 @@ namespace RevitBallet.Core.Grid
                 if (view.Count == 0) return GridKeyResult.Unhandled;
                 int baseRow = cursorRow >= 0 ? cursorRow : -1;
                 int idx = baseRow < 0 ? 0 : key == GridKey.Down ? Math.Min(baseRow + 1, view.Count - 1) : Math.Max(baseRow - 1, 0);
-                if (!editMode) GoToRow(idx);
+                if (!editMode) GoToRow(idx, extend: shift && baseRow >= 0);   // Shift+Up/Down from the search box extends the current selection, as it does inside the grid
                 else { cursorRow = idx; Touch(); }
                 return GridKeyResult.Done(GridCommand.FocusGrid);
             }

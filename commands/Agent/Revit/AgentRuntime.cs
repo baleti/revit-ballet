@@ -38,6 +38,7 @@ namespace RevitBallet.Commands.Agent
             var asm = typeof(AgentRuntime).Assembly;
             build = asm.GetName().Version + " " + asm.ManifestModule.ModuleVersionId.ToString("N").Substring(0, 12);
             EngineLoader.EnginesRootOverride = Path.Combine(addinDirectory, "engines");
+            InstallSiblingResolver(addinDirectory);
             AgentLog.Sink = RevitBalletServer.LogToRevit;
             ValueConverter.Extensions.Add(RevitValues.TryToken);
             uiEvent = ExternalEvent.Create(new AgentExecHandler(this));
@@ -48,6 +49,34 @@ namespace RevitBallet.Commands.Agent
             try { RevitBallet.Commands.GridUi.GridPrewarm.Start(); } catch { }
             core.Start();
             AgentLog.Write($"[AGENT] runtime {build} started (loaded from {loadedFrom})");
+        }
+
+        private static bool siblingResolverInstalled;
+
+        /// <summary>
+        /// A runtime hot-reloaded from bytes has no location, so on .NET Framework Revit cannot bind the libraries that sit next to revit-ballet.dll
+        /// (Ookii.Dialogs, OpenMcdf, ...) the first time a command touches them. Load those from the add-in folder.
+        /// </summary>
+        private static void InstallSiblingResolver(string addinDirectory)
+        {
+#if !NET8_0_OR_GREATER
+            lock (typeof(AgentRuntime))
+            {
+                if (siblingResolverInstalled) return;
+                siblingResolverInstalled = true;
+                AppDomain.CurrentDomain.AssemblyResolve += (s, args) =>
+                {
+                    try
+                    {
+                        var simple = new System.Reflection.AssemblyName(args.Name).Name;
+                        if (simple == "revit-ballet" || simple.EndsWith(".resources", StringComparison.OrdinalIgnoreCase)) return null;
+                        var file = Path.Combine(addinDirectory, simple + ".dll");
+                        return File.Exists(file) ? System.Reflection.Assembly.LoadFrom(file) : null;
+                    }
+                    catch { return null; }
+                };
+            }
+#endif
         }
 
         public Task HandleAsync(Stream stream, string method, string target, string body, string connId, string sessionId, int port, string client)

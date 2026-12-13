@@ -119,8 +119,13 @@ namespace RevitBallet.Commands.GridUi
 
         public void ScrollBy(double dx, double dy) { scrollX += dx; scrollY += dy; ClampScroll(); InvalidateVisual(); }
 
+        int pendingCenterRow = -1;
+
         public void ScrollRowToCenter(int row)
         {
+            // before the first layout there is no body height yet: centre once the real size is known
+            if (ActualHeight <= headH + rowH) { pendingCenterRow = row; return; }
+            pendingCenterRow = -1;
             scrollY = row * rowH - (BodyHeight - rowH) / 2; ClampScroll(); InvalidateVisual();
         }
 
@@ -155,7 +160,9 @@ namespace RevitBallet.Commands.GridUi
         {
             base.OnRenderSizeChanged(sizeInfo);
             session.PageRows = VisibleRows;
+            if (pendingCenterRow >= 0 && ActualHeight > headH + rowH) { ScrollRowToCenter(pendingCenterRow); return; }
             ClampScroll();
+            InvalidateVisual();
         }
 
         // ------------------------------------------------------------------ drawing
@@ -244,6 +251,7 @@ namespace RevitBallet.Commands.GridUi
             for (int i = 0; i < disp.Count; i++) { xs[i] = x0; x0 += colW[disp[i]]; }
             xs[disp.Count] = x0;
 
+            ClampScroll();                  // never draw past the last row: the last entry sits at the bottom edge, no blank space under it
             double bodyH = BodyHeight;
             int first = Math.Max(0, (int)(scrollY / rowH));
             int last = Math.Min(rows - 1, (int)((scrollY + bodyH) / rowH));

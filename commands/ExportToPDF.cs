@@ -580,9 +580,47 @@ public class PDFNamingDialog : System.Windows.Forms.Form
         paramSet.Add("View Name");
         paramSet.Add("View Type");
         
+        // Project-level values (Project Information parameters incl. shared ones, and global parameters)
+        var projectParams = new Dictionary<string, string>();
+        try
+        {
+            var pi = doc.ProjectInformation;
+            if (pi != null)
+            {
+                foreach (Parameter param in pi.Parameters)
+                {
+                    var v = ParameterToString(param);
+                    if (!string.IsNullOrEmpty(v) && !projectParams.ContainsKey(param.Definition.Name))
+                        projectParams[param.Definition.Name] = v;
+                }
+            }
+        }
+        catch { }
+        try
+        {
+            foreach (var gid in GlobalParametersManager.GetAllGlobalParameters(doc))
+            {
+                var gp = doc.GetElement(gid) as GlobalParameter;
+                if (gp == null) continue;
+                string v = null;
+                var pv = gp.GetValue();
+                if (pv is StringParameterValue sv) v = sv.Value;
+                else if (pv is IntegerParameterValue iv) v = iv.Value.ToString();
+                else if (pv is DoubleParameterValue dv)
+                {
+                    v = dv.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                }
+                if (!string.IsNullOrEmpty(v) && !projectParams.ContainsKey(gp.Name))
+                    projectParams[gp.Name] = v;
+            }
+        }
+        catch { }
+        foreach (var k in projectParams.Keys) paramSet.Add(k);
+
         foreach (var view in views)
         {
-            var parameters = new Dictionary<string, string>();
+            // Project/global values first; view/sheet values override on name clash
+            var parameters = new Dictionary<string, string>(projectParams);
             
             // Standard properties
             parameters["View Name"] = view.Name;
@@ -599,28 +637,12 @@ public class PDFNamingDialog : System.Windows.Forms.Form
             // Instance parameters
             foreach (Parameter param in view.Parameters)
             {
-                if (param.HasValue)
+                var value = ParameterToString(param);
+                if (!string.IsNullOrEmpty(value))
                 {
-                    string value = null;
-                    switch (param.StorageType)
-                    {
-                        case StorageType.String:
-                            value = param.AsString();
-                            break;
-                        case StorageType.Integer:
-                            value = param.AsInteger().ToString();
-                            break;
-                        case StorageType.Double:
-                            value = param.AsValueString();
-                            break;
-                    }
-                    
-                    if (!string.IsNullOrEmpty(value))
-                    {
-                        var paramName = param.Definition.Name;
-                        parameters[paramName] = value;
-                        paramSet.Add(paramName);
-                    }
+                    var paramName = param.Definition.Name;
+                    parameters[paramName] = value;
+                    paramSet.Add(paramName);
                 }
             }
             
@@ -628,6 +650,18 @@ public class PDFNamingDialog : System.Windows.Forms.Form
         }
         
         availableParameters = paramSet.OrderBy(p => p).ToList();
+    }
+
+    private static string ParameterToString(Parameter param)
+    {
+        if (param == null || !param.HasValue) return null;
+        switch (param.StorageType)
+        {
+            case StorageType.String: return param.AsString();
+            case StorageType.Integer: return param.AsValueString() ?? param.AsInteger().ToString();
+            case StorageType.Double: return param.AsValueString();
+            default: return null;
+        }
     }
     
     private void InitializeUI()

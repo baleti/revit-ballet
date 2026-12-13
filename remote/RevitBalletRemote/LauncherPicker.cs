@@ -141,12 +141,32 @@ namespace RevitBalletRemote
             return win;
         }
 
+        /// <summary>SetForegroundWindow is refused while another process owns the foreground; sharing the input queue of the foreground thread lifts that.</summary>
+        private static void TakeForeground(IntPtr h)
+        {
+            var fg = Native.GetForegroundWindow();
+            uint pid; uint fgThread = fg == IntPtr.Zero ? 0 : Native.GetWindowThreadProcessId(fg, out pid);
+            uint me = Native.GetCurrentThreadId();
+            bool attached = fgThread != 0 && fgThread != me && Native.AttachThreadInput(me, fgThread, true);
+            try { Native.BringWindowToTop(h); Native.SetForegroundWindow(h); }
+            finally { if (attached) Native.AttachThreadInput(me, fgThread, false); }
+        }
+
         private static void Foreground(GridWindow win)
         {
             win.Topmost = true;
             win.Activate();
-            Native.SetForegroundWindow(win.Handle);
+            TakeForeground(win.Handle);
             win.FocusSearch();
+            // Windows sometimes refuses the first attempt (the key that opened us was seen by a hook, not delivered to us): try again until we really are in front
+            int tries = 0;
+            var retry = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
+            retry.Tick += (s, e) =>
+            {
+                if (Native.GetForegroundWindow() == win.Handle || ++tries > 8) { retry.Stop(); return; }
+                TakeForeground(win.Handle); win.FocusSearch();
+            };
+            retry.Start();
             var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
             t.Tick += (s, e) => { t.Stop(); LauncherLog.Write("focus: active=" + win.IsActive + " kbfocus=" + System.Windows.Input.Keyboard.FocusedElement + " fg=" + (Native.GetForegroundWindow() == win.Handle)); };
             t.Start();
