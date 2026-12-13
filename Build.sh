@@ -8,6 +8,8 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COMMANDS_DIR="$REPO_ROOT/commands"
 INSTALLER_DIR="$REPO_ROOT/installer"
 
+bash "$REPO_ROOT/tools/check-view-switch-guard.sh" || exit 1
+
 
 # Optional Authenticode signing (set REVIT_BALLET_SIGN_PFX [+ REVIT_BALLET_SIGN_PASS]; needs osslsigncode).
 # Signed DLLs load in Revit without the "unsigned add-in" prompt and trigger fewer antivirus false positives.

@@ -159,7 +159,7 @@ public class SwitchViewByHistoryInDocument : IExternalCommand
             return Result.Failed;
 
         // Switch to the selected view (always in the active document)
-        activeUidoc.ActiveView = selectedView;
+        ActiveViewSwitcher.SetActiveView(activeUidoc, selectedView);
 
         return Result.Succeeded;
     }
