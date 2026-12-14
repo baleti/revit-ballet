@@ -65,7 +65,7 @@ public partial class CustomGUIs
     /// Shows the data grid WITHOUT blocking: the window stays open while the user keeps working in Revit, and the command returns at once.
     /// Enter / double click (and Space with an empty search) hand the selected entries to <paramref name="onActivate"/>, which runs in a valid
     /// Revit API context (ExternalEvent), so it may open transactions, change the selection or switch views; the grid stays open unless
-    /// <paramref name="closeOnActivate"/>. In edit mode every paste or advanced edit is applied to the model immediately, in one transaction.
+    /// <paramref name="closeOnActivate"/>. Edits stay pending (apply on demand, the default) until Ctrl+Space (grid stays open) or Enter (closes); Esc discards. Pass applyOnDemand: false for live apply.
     /// Calling it again for the same <paramref name="commandName"/> brings the open window to the front instead of opening a second one.
     /// Must be called from a Revit command (API context); returns null when there is nothing to show.
     /// </summary>
@@ -78,7 +78,7 @@ public partial class CustomGUIs
         Func<List<Dictionary<string, object>>, bool> onDeleteEntries = null,
         List<int> initialSelectionIndices = null,
         Action onEditsApplied = null,
-        bool applyOnDemand = false,
+        bool applyOnDemand = true,
         bool refreshIfOpen = false,
         Action<List<Dictionary<string, object>>> onSelectInRevit = null,
         bool reloadOnModelChange = false)
