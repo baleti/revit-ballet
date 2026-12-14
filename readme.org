@@ -21,7 +21,7 @@ It is built for people who spend their day inside large models and many open ses
 - *Searchable data grids instead of dialogs.* Results open in one fast grid with a real query language (below). Family, type name, mark and comments are editable in place. Pick rows, and the selection goes straight back to Revit.
 - *Everything is invokable by name.* =InvokeAddinCommand= lists every command in the plugin in a searchable grid, =InvokeRevitCommand= does the same for Revit's own commands, and =InvokeLastAddinCommand= repeats the previous one.
 - *Sessions talk to each other.* Copy and paste between Revit processes, open a view or sheet that lives in another session, synchronise documents across sessions, copy type parameters between sessions.
-- *Scriptable from outside, in three languages.* Each running Revit hosts a local, token-protected server that runs C#, IronPython 2 or CPython 3 inside the session, with a job queue, cancellation and sessions. Scripts, CI jobs and AI agents use the same API (see [[#automation][Automation]]).
+- *Scriptable from outside, in two languages.* Each running Revit hosts a local, token-protected server that runs C# or CPython 3 inside the session, with a job queue, cancellation and sessions. Scripts, CI jobs and AI agents use the same API (see [[#automation][Automation]]).
 - *Tested against real Revit.* Every push builds all seven versions. A separate end-to-end suite installs the plugin into a clean Windows VM with real Revit 2020 to 2026 and checks that it loads and works ([[file:docs/vm-testing.md][how]]).
 
 * Demo
@@ -119,7 +119,6 @@ Three engines, installed as separate optional components (embedded interpreters 
 | Engine        | Language                | Notes                                                              |
 |---------------+-------------------------+--------------------------------------------------------------------|
 | =roslyn=      | C#                      | script with full Revit API access                                  |
-| =ironpython2= | Python 2.7 (IronPython) | =from Autodesk.Revit.DB import *=, standard library included       |
 | =cpython3=    | Python 3.12 (CPython)   | real CPython through pythonnet; runtime bundled, no Python needed  |
 
 #+begin_src powershell

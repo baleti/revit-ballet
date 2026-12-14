@@ -39,7 +39,6 @@ try {
     Check "layout-$y" {
       $need = "revit-ballet.dll", "revit-ballet.agents.abstractions.dll",
               "engines\roslyn\engine.json", "engines\roslyn\revit-ballet-engine-roslyn.dll",
-              "engines\ironpython2\engine.json", "engines\ironpython2\Lib.zip",
               "engines\cpython3\engine.json", "engines\cpython3\python312.dll"
       $missing = $need | Where-Object { -not (Test-Path (Join-Path (AddinDir $y) $_)) }
       if (-not (Test-Path (Join-Path $env:APPDATA "Autodesk\Revit\Addins\$y\revit-ballet.addin"))) { $missing += "revit-ballet.addin" }
@@ -62,7 +61,7 @@ try {
 
   # ---- --engines flag -----------------------------------------------------------------------------------
   $y0 = $Years[0]
-  foreach ($case in @(@("none", "none", ""), @("roslyn-only", "roslyn", "roslyn"), @("python-only", "ironpython2,cpython3", "cpython3,ironpython2"), @("all", "all", "cpython3,ironpython2,roslyn"))) {
+  foreach ($case in @(@("none", "none", ""), @("roslyn-only", "roslyn", "roslyn"), @("python-only", "cpython3", "cpython3"), @("all", "all", "cpython3,roslyn"))) {
     Check "engines-flag-$($case[0])" {
       $rc = Run-Installer @("--quiet", "--engines", $case[1]); $got = EnginesInstalled $y0
       if ($rc -eq 0 -and $got -eq $case[2]) { $true } else { "exit=$rc installed=[$got] expected=[$($case[2])]" }
@@ -70,7 +69,7 @@ try {
   }
 
   # ---- re-install over an existing install ----------------------------------------------------------
-  Check "reinstall" { $rc = Run-Installer @("--quiet"); if ($rc -eq 0 -and (EnginesInstalled $y0) -eq "cpython3,ironpython2,roslyn") { $true } else { "exit=$rc" } }
+  Check "reinstall" { $rc = Run-Installer @("--quiet"); if ($rc -eq 0 -and (EnginesInstalled $y0) -eq "cpython3,roslyn") { $true } else { "exit=$rc" } }
 
   # ---- uninstall --------------------------------------------------------------------------------------
   Check "uninstall" {

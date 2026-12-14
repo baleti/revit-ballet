@@ -88,7 +88,7 @@ namespace RevitBallet.Agent.Tests
                 var all = new System.Collections.Concurrent.ConcurrentBag<Job>();
                 Parallel.For(0, 8, new ParallelOptions { MaxDegreeOfParallelism = 8 }, t =>
                 {
-                    for (int i = 0; i < 25; i++) all.Add(rig.Core.Submit(t % 2 == 0 ? "roslyn" : "ironpython2", "ok " + (t * 100 + i), 10000, null));
+                    for (int i = 0; i < 25; i++) all.Add(rig.Core.Submit(t % 2 == 0 ? "roslyn" : "fakepy", "ok " + (t * 100 + i), 10000, null));
                 });
                 Assert.Equal(200, all.Count);
                 foreach (var j in all) Assert.True(rig.Core.WaitFinal(j, 30000));
@@ -204,7 +204,7 @@ namespace RevitBallet.Agent.Tests
                 rig.Run("set a 1", session: "s1");
                 Assert.Equal("1", (string)rig.Run("get a", session: "s1").ToJson()["value"]["json"]);
                 Assert.Equal("(unset)", (string)rig.Run("get a", session: "s2").ToJson()["value"]["json"]);               // other name
-                Assert.Equal("(unset)", (string)rig.Run("get a", engine: "ironpython2", session: "s1").ToJson()["value"]["json"]); // other engine
+                Assert.Equal("(unset)", (string)rig.Run("get a", engine: "fakepy", session: "s1").ToJson()["value"]["json"]); // other engine
                 Assert.Equal("(unset)", (string)rig.Run("get a").ToJson()["value"]["json"]);                               // isolated job
                 Assert.True(rig.Core.DropSession("roslyn", "s1"));
                 Assert.Equal("(unset)", (string)rig.Run("get a", session: "s1").ToJson()["value"]["json"]);

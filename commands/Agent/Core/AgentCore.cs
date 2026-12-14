@@ -24,7 +24,7 @@ namespace RevitBallet.Commands.Agent
     /// </summary>
     internal sealed class AgentCore
     {
-        public static readonly string[] KnownEngines = { "roslyn", "ironpython2", "cpython3" };
+        public static readonly string[] KnownEngines = { "roslyn", "cpython3" };
         private const int MaxJobsKept = 100, MaxCodeBytes = 4 * 1024 * 1024;
         public const int MaxTimeoutMs = 600000;
 

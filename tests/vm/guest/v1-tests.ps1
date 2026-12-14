@@ -288,7 +288,7 @@ Check "reload-from-the-hot-reload-folder-keeps-the-agent-working" {
     if ($after.loadedFrom -ne "hot-reload") { return "info.agent=$($after | ConvertTo-Json -Compress)" }
     $j = Run roslyn 'return 6 * 7;'
     if ($j.state -ne "done" -or $j.value.json -ne 42) { return "job after reload: state=$($j.state) $($j.error.message)" }
-    $p = Run ironpython2 "result = 'py'"
+    $p = Run cpython3 "result = 'py'"
     if ($p.state -ne "done") { return "python job after reload: state=$($p.state) $($p.error.message)" }
     # several reloads in a row, each time the previous runtime is detached
     foreach ($i in 1..3) { $x = Api POST "/v1/admin/reload" $null $true 90; if ($x.Status -ne 200) { return "reload #$i status=$($x.Status) $($x.Text)" } }
@@ -345,9 +345,9 @@ Check "audit-log-client-and-request-id" {
   $true
 }
 
-# ---- Python engines (each only when installed); the same snippets are valid Python 2 and 3 ----
+# ---- Python engines (each only when installed); the same snippets are valid Python 3 ----
 $infoNow = (Api GET "/v1/info").Body
-foreach ($eng in "ironpython2", "cpython3") {
+foreach ($eng in "cpython3") {
 $avail = $infoNow.engines | Where-Object { $_.name -eq $eng -and $_.available }
 if ($avail) {
   Check "$eng-value-and-output" {

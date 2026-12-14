@@ -2,6 +2,7 @@ param([int]$Port=23717)
 $tok=(Get-Content "$env:APPDATA\revit-ballet\runtime\network\token" -Raw).Trim()
 $code=@'
 import clr
+clr.AddReference("RevitAPI")
 from Autodesk.Revit.DB import *
 res=[]
 import os
@@ -24,7 +25,7 @@ for f in sorted(os.listdir(r"C:\ci\dwg2family")):
         res.append("%s FAIL %s" % (f,str(e)[:80]))
 result="\n".join(res)
 '@
-$body=@{engine="ironpython2";code=$code;timeoutMs=300000;wait=280000}|ConvertTo-Json
+$body=@{engine="cpython3";code=$code;timeoutMs=300000;wait=280000}|ConvertTo-Json
 $f="$env:TEMP\sweep-job.json"; [IO.File]::WriteAllText($f,$body,(New-Object Text.UTF8Encoding $false))
 $r=curl.exe -sk -m 290 -X POST -H "X-Auth-Token: $tok" -H "Content-Type: application/json" --data-binary "@$f" "https://127.0.0.1:$Port/v1/jobs"
 ($r | ConvertFrom-Json).value.text

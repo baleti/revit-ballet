@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Tests of the real script engines (Roslyn, IronPython 2, CPython 3) without Revit. The engines are built for Revit 2026 (net8) from agents/*,
+  <!-- Tests of the real script engines (Roslyn, CPython 3) without Revit. The engines are built for Revit 2026 (net8) from agents/*,
        loaded the way the add-in loads them (engines/<name>/ with its manifest), and bound to tiny stand-ins for RevitAPI/RevitAPIUI (stubs/)
        because the real assemblies cannot be loaded outside Revit. CPython tests run only where the bundled Python runtime can load (Windows). -->
   <PropertyGroup>
@@ -35,7 +35,6 @@
   <!-- build the engines for the test year first (their output folders are what the tests load) -->
   <Target Name="BuildEngines" BeforeTargets="BeforeBuild">
     <Exec Command="dotnet build &quot;$(MSBuildThisFileDirectory)..\..\agents\roslyn&quot; -c Release -p:RevitYear=$(EngineYear) --nologo -v q" />
-    <Exec Command="dotnet build &quot;$(MSBuildThisFileDirectory)..\..\agents\ironpython2&quot; -c Release -p:RevitYear=$(EngineYear) --nologo -v q" />
     <Exec Command="dotnet build &quot;$(MSBuildThisFileDirectory)..\..\agents\cpython3&quot; -c Release -p:RevitYear=$(EngineYear) --nologo -v q" />
   </Target>
 </Project>

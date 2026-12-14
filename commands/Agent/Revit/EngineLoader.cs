@@ -105,7 +105,7 @@ namespace RevitBallet.Commands.Agent
             }
         }
 
-        /// <summary>Lets an engine's own dependencies (Roslyn, IronPython, ...) be found next to it.</summary>
+        /// <summary>Lets an engine's own dependencies (Roslyn, pythonnet, ...) be found next to it.</summary>
         private static void RegisterDirectory(string dir)
         {
             lock (engineDirs)

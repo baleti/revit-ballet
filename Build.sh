@@ -43,7 +43,7 @@ if [ ${#FAILED[@]} -gt 0 ]; then
 fi
 
 # Script engines (separate components, shipped in engines/<name>/): one build per Revit year each.
-ENGINES=(roslyn ironpython2 cpython3)
+ENGINES=(roslyn cpython3)
 bash "$REPO_ROOT/agents/cpython3/fetch-python.sh"   # embeddable CPython for the cpython3 engine (no-op when present)
 for engine in "${ENGINES[@]}"; do
     echo ""

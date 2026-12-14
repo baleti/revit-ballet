@@ -37,7 +37,6 @@ jobs:
       - name: Build engines for Revit ${{ matrix.year }}
         run: |
           dotnet build agents/roslyn -c Release -p:RevitYear=${{ matrix.year }}
-          dotnet build agents/ironpython2 -c Release -p:RevitYear=${{ matrix.year }}
           bash agents/cpython3/fetch-python.sh
           dotnet build agents/cpython3 -c Release -p:RevitYear=${{ matrix.year }}
 
@@ -57,7 +56,7 @@ jobs:
           name: installer
           path: installer/bin/Release/installer.exe
 
-  # The real script engines (Roslyn, IronPython 2, CPython 3) driven without Revit, on Windows so that the bundled CPython runtime loads too.
+  # The real script engines (Roslyn, CPython 3) driven without Revit, on Windows so that the bundled CPython runtime loads too.
   # They run against tiny stand-ins for RevitAPI/RevitAPIUI (tests/engines/stubs).
   engine-tests:
     runs-on: windows-latest

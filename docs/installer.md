@@ -33,7 +33,7 @@ ssh daniel@192.168.231.1 -i ~/.ssh/dev-vm-key 'powershell -NoProfile -Command "S
 | `--quiet` / `-q` | Run headlessly (no UI dialogs); print results to stdout. Required for SSH use. |
 | `--verbosity 0\|1\|2` | Controls output detail in quiet mode (default: 1). |
 | `--hot-reload` | Also copy DLLs to `%appdata%\revit-ballet\hot-reload\{year}\` for immediate pickup by `InvokeAddinCommand`. |
-| `--engines all\|none\|name[,name...]` | Which script engines to install under `engines/<name>/` (`roslyn`, `ironpython2`, `cpython3`). Default `all`. Engines installed earlier but not listed are removed. |
+| `--engines all\|none\|name[,name...]` | Which script engines to install under `engines/<name>/` (`roslyn`, `cpython3`). Default `all`. Engines installed earlier but not listed are removed. |
 | `--remote-picker ask\|on\|off\|keep` | The optional *remote command picker* (a tray program with the global hotkey Win+`, see below). Interactive default `ask` (a dialog, unchecked unless already installed); quiet default `keep` (leave it as it is, refresh an installed one). |
 | `/uninstall` | Run uninstaller instead of installer. |
 

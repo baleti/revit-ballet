@@ -3,7 +3,7 @@
 
   revit status                       Revit version, UI state (idle/busy/modal dialog), queue, open documents
   revit run -c 'Console.WriteLine(Doc.Title);'   run C# (default) or Python in the live session, print its output
-  revit run -f script.cs|.py         same, from a file (.py = ironpython2, .py3 = cpython3)
+  revit run -f script.cs|.py         same, from a file (.py and .py3 = cpython3)
   revit dialog [--press OK]          show the open modal dialog, or press a button on it
   revit watch start|stop|status      record model changes (DocumentChanged) in the live session
   revit changes [--keep]             changes recorded since the last call (what, who, which transaction); drains unless --keep
@@ -307,7 +307,7 @@ def main():
         return 0
     if a.cmd == 'run':
         code = a.code if a.code is not None else open(a.file).read()
-        eng = a.engine or ({'.py': 'ironpython2', '.py3': 'cpython3'}.get(os.path.splitext(a.file or '')[1], 'roslyn'))
+        eng = a.engine or ({'.py': 'cpython3', '.py3': 'cpython3'}.get(os.path.splitext(a.file or '')[1], 'roslyn'))
         pol = a.policy if not a.policy.startswith('respond:') else {'respond': a.policy.split(':', 1)[1]}
         if a.timeout > 600: print('revit: the agent allows at most 600 s per job; using 600', file=sys.stderr)
         return show_job(run_job(sh, eng, code, a.port, min(a.timeout, 600) * 1000, a.session, pol), a.json)

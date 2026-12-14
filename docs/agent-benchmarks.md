@@ -1,6 +1,8 @@
 # Agent engine benchmarks
 
 Latency, throughput, memory and speed of the three script engines (`roslyn` C#, `ironpython2`, `cpython3`) running inside a live Revit.
+
+> Historical: the `ironpython2` engine was removed from the project on 2026-12-14 (Python 2 syntax, little benefit over C# and CPython 3). Its columns stay as the record of this measurement; `bench.ps1` now measures roslyn and cpython3 only.
 Harness: `tests/bench/` (`bench.ps1`, `cold.ps1`, one task per language under `tasks/`). Measured 2026-10-10.
 
 ## Setup

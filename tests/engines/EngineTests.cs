@@ -9,7 +9,7 @@ namespace RevitBallet.Engines.Tests
 {
     public class ManifestTests
     {
-        [Theory, InlineData("roslyn"), InlineData("ironpython2"), InlineData("cpython3")]
+        [Theory, InlineData("roslyn"), InlineData("cpython3")]
         public void Each_engine_ships_a_valid_manifest_and_its_assembly(string name)
         {
             var m = EngineHarness.Manifest(name);
@@ -18,7 +18,7 @@ namespace RevitBallet.Engines.Tests
             Assert.True(File.Exists(Path.Combine(EngineHarness.EngineDir(name), m.Assembly)), m.Assembly + " missing");
         }
 
-        [Theory, InlineData("roslyn"), InlineData("ironpython2"), InlineData("cpython3")]
+        [Theory, InlineData("roslyn"), InlineData("cpython3")]
         public void No_Autodesk_binaries_are_shipped_with_an_engine(string name)
         {
             var bad = Directory.GetFiles(EngineHarness.EngineDir(name), "*", SearchOption.AllDirectories)
@@ -33,7 +33,6 @@ namespace RevitBallet.Engines.Tests
         public static System.Collections.Generic.IEnumerable<object[]> Engines()
         {
             yield return new object[] { "roslyn" };
-            yield return new object[] { "ironpython2" };
             yield return new object[] { "cpython3" };
         }
 
@@ -108,7 +107,7 @@ namespace RevitBallet.Engines.Tests
             Assert.NotNull(o.Run);   // returned instead of hanging
         }
 
-        [SkippableTheory, InlineData("ironpython2"), InlineData("cpython3")]
+        [SkippableTheory, InlineData("cpython3")]
         public void Python_engines_stop_a_hot_loop_without_cooperation(string name)
         {
             var e = Engine(name);
@@ -117,7 +116,7 @@ namespace RevitBallet.Engines.Tests
             Assert.Equal("cancelled", o.Run.ErrorKind);
         }
 
-        [SkippableTheory, InlineData("ironpython2"), InlineData("cpython3")]
+        [SkippableTheory, InlineData("cpython3")]
         public void Python_engines_import_the_standard_library(string name)
         {
             var e = Engine(name);

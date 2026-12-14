@@ -14,12 +14,12 @@ if((($r -match "produced no curves") -or ($r -match "could not import")) -and ((
 $r=Run "syn.dxf" "relative-out.rfa"; if($r -match "must be absolute"){"PASS relative output path refused"}else{"FAIL relative path: $r"}
 # 3. target open in Revit
 $code="uiapp.Application.OpenDocumentFile(r'$t')`nresult='opened'"
-$body=@{engine="ironpython2";code=$code;timeoutMs=60000;wait=60000}|ConvertTo-Json; $f="$env:TEMP\rf-open.json"; [IO.File]::WriteAllText($f,$body,(New-Object Text.UTF8Encoding $false))
+$body=@{engine="cpython3";code=$code;timeoutMs=60000;wait=60000}|ConvertTo-Json; $f="$env:TEMP\rf-open.json"; [IO.File]::WriteAllText($f,$body,(New-Object Text.UTF8Encoding $false))
 curl.exe -sk -m 90 -X POST -H "X-Auth-Token: $tok" -H "Content-Type: application/json" --data-binary "@$f" "https://127.0.0.1:$Port/v1/jobs" | Out-Null
 $r=Run "syn.dxf" $t
 if(($r -match "open in Revit") -and ((Hash $t) -eq $h0)){"PASS target open in Revit refused, untouched"}else{"FAIL open target: " + $r.Substring(0,[Math]::Min(200,$r.Length))}
 $code2="for d in list(uiapp.Application.Documents):`n    if d.PathName.lower().endswith('rf.rfa'): d.Close(False)`nresult='closed'"
-$body=@{engine="ironpython2";code=$code2;timeoutMs=60000;wait=60000}|ConvertTo-Json; [IO.File]::WriteAllText($f,$body,(New-Object Text.UTF8Encoding $false))
+$body=@{engine="cpython3";code=$code2;timeoutMs=60000;wait=60000}|ConvertTo-Json; [IO.File]::WriteAllText($f,$body,(New-Object Text.UTF8Encoding $false))
 curl.exe -sk -m 90 -X POST -H "X-Auth-Token: $tok" -H "Content-Type: application/json" --data-binary "@$f" "https://127.0.0.1:$Port/v1/jobs" | Out-Null
 # 4. diagnostics file after a failure
 $n=@(Get-ChildItem $diag -Filter "DwgToDetailFamily_*.txt" -EA 0).Count

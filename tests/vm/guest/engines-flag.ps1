@@ -13,6 +13,6 @@ function Case($name, $arg, $expect) {
 }
 Case "none" "none" ""
 Case "roslyn-only" "roslyn" "roslyn"
-Case "python-only" "ironpython2,cpython3" "cpython3,ironpython2"
-Case "all" "all" "cpython3,ironpython2,roslyn"
+Case "python-only" "cpython3" "cpython3"
+Case "all" "all" "cpython3,roslyn"
 exit $script:fails

@@ -6,7 +6,7 @@ Protocol version: **1**. Status: **implemented** (host, `/v1` API and the three 
 
 ## Goals and non-goals
 
-- One transport, many languages: C# (Roslyn), IronPython 2.7 and CPython 3 run behind the same API.
+- One transport, many languages: C# (Roslyn) and CPython 3 run behind the same API.
 - Scripts run on Revit's UI thread (the Revit API requires it), so the protocol must make queueing,
   cancellation, timeouts and "Revit is blocked by a dialog" visible instead of silent.
 - The host (the `revit-ballet` add-in) contains **no scripting engine**. Engines are separate, optionally
@@ -40,7 +40,6 @@ Protocol version: **1**. Status: **implemented** (host, `/v1` API and the three 
   "hungCompiles": 0,
   "engines": [
     {"name": "roslyn", "language": "csharp", "version": "3.11.0", "available": true, "sessions": true},
-    {"name": "ironpython2", "language": "python", "version": "2.7.12", "available": true, "sessions": true},
     {"name": "cpython3", "language": "python", "version": "3.12.4", "available": false,
      "reason": "engine not installed"}
   ]
@@ -65,7 +64,7 @@ Request:
 
 | field | meaning |
 |---|---|
-| `engine` | required: `roslyn`, `ironpython2`, `cpython3` (see `/v1/info`) |
+| `engine` | required: `roslyn`, `cpython3` (see `/v1/info`) |
 | `code` | required: source text |
 | `timeoutMs` | run time limit (not counting queue time), default 30000, max 600000 |
 | `session` | optional name of a persistent engine session (state kept between jobs); `null` = isolated |
@@ -195,7 +194,7 @@ A modal dialog stops the UI thread, so no script can run and an external event i
 
 - The run time limit starts when the job starts running. On expiry the job is marked `timeout` (or
   `blocked_by_dialog`), its cancellation token is set and the engine abort hook runs.
-- What can be stopped depends on the engine. `ironpython2` checks the cancellation token on every traced line, so even `while True: pass` stops.
+- What can be stopped depends on the engine. `cpython3` stops even `while True: pass`.
   `cpython3` injects a `KeyboardInterrupt` into the running thread, which also stops pure-Python loops. `roslyn` can only stop cooperatively
   (a script that never checks `Cancel` runs to completion). A script blocked inside a Revit API call cannot be interrupted by any engine.
 - A job that cannot be stopped keeps the UI thread busy and later jobs stay `queued`. This is visible: `/v1/info` reports `ui.responsive:false`
@@ -233,18 +232,17 @@ running year), the per-job output writer and the cancellation token.
 | engine | runtime | notes |
 |---|---|---|
 | `roslyn` | Roslyn scripting 3.11 (Revit 2020-2024) / 4.8 (2025-2026) | C# script, same globals and imports as the old `/roslyn`. Sessions use script continuation (`ContinueWith`). `Return` value becomes `value`. |
-| `ironpython2` | IronPython 2.7.12 | Python 2 syntax. Standard library from a bundled `Lib.zip`. `from Autodesk.Revit.DB import *` works without `clr.AddReference`. |
 | `cpython3` | CPython 3.12 (official embeddable distribution, bundled) through pythonnet 3.0 | Real Python 3 (f-strings, type hints, modern stdlib). `import clr` then `clr.AddReference("RevitAPI")` as in pythonnet. No system Python needed. One interpreter per Revit process, shared by all jobs. |
 
 Python specifics: the script's value is the variable `result` (plain Python values become JSON; anything else is reported through `str()`).
 `out.write(...)` and `print(...)` both reach the job output. A Python traceback is returned in `error.stack`, syntax errors as `compile` diagnostics with line and column.
 
-Install size: the Python 3 runtime adds about 22 MB, IronPython about 6 MB. The installer accepts `--engines all|none|name[,name...]`
+Install size: the Python 3 runtime adds about 22 MB. The installer accepts `--engines all|none|name[,name...]`
 (default `all`); engines that were installed earlier and are not in an explicit list are removed. All engines are separate files, so a user who does not want an
 embedded interpreter on the machine can leave it out.
 
 Known limitations: one job runs at a time per Revit process (the UI thread is the bottleneck by design); the `cpython3` interpreter lives for the lifetime of
-the Revit process and cannot be re-initialised; other add-ins that embed IronPython or Python (pyRevit, RevitPythonShell) load their own copies, so versions are not shared.
+the Revit process and cannot be re-initialised; other add-ins that embed Python (pyRevit, RevitPythonShell) load their own copies, so versions are not shared.
 
 ## Compatibility
 

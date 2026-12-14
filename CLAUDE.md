@@ -49,7 +49,7 @@ Revit.NET package versions are selected automatically based on target year.
 
 ### Agent Server (scripts and AI agents run inside Revit)
 
-Each Revit instance hosts a local HTTPS server so scripts and AI agents can run code in the live session. The host (`commands/Agent/`) has no scripting engine; engines are separate components under `agents/` (installed to `engines/<name>/` next to `revit-ballet.dll`, loaded on first use): `roslyn` (C#), `ironpython2` (IronPython 2.7), `cpython3` (CPython 3.12 via pythonnet, bundled runtime). Protocol: `docs/agent-protocol.md`.
+Each Revit instance hosts a local HTTPS server so scripts and AI agents can run code in the live session. The host (`commands/Agent/`) has no scripting engine; engines are separate components under `agents/` (installed to `engines/<name>/` next to `revit-ballet.dll`, loaded on first use): `roslyn` (C#), `cpython3` (CPython 3.12 via pythonnet, bundled runtime). Protocol: `docs/agent-protocol.md`.
 
 **Peer-to-Peer Network:**
 - Port range 23717-23817 (first available); shared 256-bit token across all sessions (`runtime\network\token`, header `X-Auth-Token`)

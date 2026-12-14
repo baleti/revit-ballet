@@ -171,7 +171,7 @@ namespace RevitBallet.Agent.Tests
         public void Reset(EngineEntry entry) { Resets++; }
     }
 
-    /// <summary>A core wired to a fake UI thread and fake engines "roslyn" and "ironpython2" (cpython3 is "not installed", "broken" fails to load).</summary>
+    /// <summary>A core wired to a fake UI thread and fake engines "roslyn" and "fakepy" (cpython3 is "not installed", "broken" fails to load).</summary>
     internal sealed class Rig : IDisposable
     {
         public readonly FakeUi Ui = new FakeUi();
@@ -182,7 +182,7 @@ namespace RevitBallet.Agent.Tests
 
         public Rig(bool audit = false)
         {
-            Roslyn = Source.Add("roslyn"); Python = Source.Add("ironpython2"); Command = Source.Add("command");
+            Roslyn = Source.Add("roslyn"); Python = Source.Add("fakepy"); Command = Source.Add("command");
             Source.Map["broken"] = new EngineEntry { Manifest = new EngineManifest { Name = "broken", Language = "x", Version = "1", Protocol = 1 }, Directory = "x", LoadError = "boom while loading" };
             Ui.AuditDirectory = audit ? AuditDir : null;
             Roslyn.Ui = Ui; Python.Ui = Ui; Command.Ui = Ui;

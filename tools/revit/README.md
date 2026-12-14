@@ -5,7 +5,7 @@ on that machine. Nothing is installed in Revit besides revit-ballet itself.
 
     revit status                  version, UI idle/busy/MODAL DIALOG, queue, open documents + active view
     revit docs                    open documents (* = active)
-    revit run -c '<C#>'           run C# (roslyn) in the live session; -f file.py = IronPython 2.7, .py3 = CPython; globals Doc, UIDoc, UIApp
+    revit run -c '<C#>'           run C# (roslyn) in the live session; -f file.py or .py3 = CPython 3; globals Doc, UIDoc, UIApp
     revit watch start|stop|status record DocumentChanged in the session (survives between calls, lost when Revit exits)
     revit changes [--keep]        what changed since the last call: time, document, transaction, added/modified/deleted, id, category, name
     revit dialog [--press OK]     show / answer the modal dialog that blocks Revit

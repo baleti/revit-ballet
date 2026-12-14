@@ -11,7 +11,7 @@ Revit Ballet installers and add-in assemblies are signed so that Windows and Rev
 - `installer.exe`
 - `revit-ballet.dll` for every supported Revit year, and the script engine assemblies (`revit-ballet-engine-*.dll`, `revit-ballet.agents.abstractions.dll`)
 
-Only binaries built from the source in this repository are signed. Upstream libraries that are bundled (Roslyn, IronPython, pythonnet, the Python runtime, SQLite, ...) are not re-signed; they keep the signatures of their own publishers where they have one.
+Only binaries built from the source in this repository are signed. Upstream libraries that are bundled (Roslyn, pythonnet, the Python runtime, SQLite, ...) are not re-signed; they keep the signatures of their own publishers where they have one.
 
 ## How a release is signed
 

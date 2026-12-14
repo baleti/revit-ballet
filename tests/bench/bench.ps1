@@ -1,4 +1,4 @@
-# Benchmark the three agent engines (roslyn, ironpython2, cpython3) inside a running Revit. Run in the guest, interactive desktop session.
+# Benchmark the three agent engines (roslyn, cpython3) inside a running Revit. Run in the guest, interactive desktop session.
 #   powershell -File bench.ps1 -Port 23717 -Tasks C:\bench\tasks -Out C:\bench\out\bench.json [-Only loop,fib] [-Runs 10] [-NeedModel]
 # For every task and engine: 2 warm-up runs, then -Runs measured runs. Reports client wall time (HTTP round trip) and the server's own split
 # (compile / dispatch to the UI thread / run). Results are cross-checked: every engine must return the same value for the same task.
@@ -20,7 +20,6 @@ $client.DefaultRequestHeaders.Add("X-Agent-Name", "bench")
 $base = "https://127.0.0.1:$Port"
 $engines = @(
   @{ name = "roslyn"; ext = "cs" },
-  @{ name = "ironpython2"; ext = "py" },
   @{ name = "cpython3"; ext = "py" })
 
 function Post($engine, $code, $timeoutMs, [int]$wait) {
