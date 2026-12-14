@@ -78,7 +78,7 @@
     <!-- Used by BooleanDifferenceFilledRegionsWithSelectedElements.cs -->
     <PackageReference Include="Clipper" Version="6.4.0" />
     <!-- Used by CopyCrossSession.cs, ClashDetectionSelectedElements.cs, and Server.cs -->
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <!-- Required for dynamic keyword support in ExportSelectedViewsToPDF.cs -->
     <PackageReference Include="Microsoft.CSharp" Version="4.7.0" />
     <!-- Modern folder picker dialog in the export commands (BSD-3-Clause) -->
