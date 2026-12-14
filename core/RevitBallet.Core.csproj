@@ -11,7 +11,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <!-- the PowerShell that runs on a target machine is shared with tools/remote/revit-remote (Linux): one source of truth -->
     <EmbeddedResource Include="..\tools\remote\probe.ps1" LogicalName="remote/probe.ps1" />
     <EmbeddedResource Include="..\tools\remote\invoke.ps1" LogicalName="remote/invoke.ps1" />
