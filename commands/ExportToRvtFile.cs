@@ -77,47 +77,56 @@ public class ExportToRvtFile : IExternalCommand
             return Result.Failed;
         }
 
-        // Copy all elements to the new document in a single batch operation
-        ICollection<ElementId> copiedElementIds = null;
         try
         {
-            using (Transaction trans = new Transaction(newDoc, "Copy Elements"))
+            // Copy all elements to the new document in a single batch operation
+            ICollection<ElementId> copiedElementIds = null;
+            try
             {
-                trans.Start();
+                using (Transaction trans = new Transaction(newDoc, "Copy Elements"))
+                {
+                    trans.Start();
 
-                CopyPasteOptions copyOptions = new CopyPasteOptions();
-                copiedElementIds = ElementTransformUtils.CopyElements(
-                    doc,
-                    elementsToExport,
-                    newDoc,
-                    Transform.Identity,
-                    copyOptions);
+                    CopyPasteOptions copyOptions = new CopyPasteOptions();
+                    copiedElementIds = ElementTransformUtils.CopyElements(
+                        doc,
+                        elementsToExport,
+                        newDoc,
+                        Transform.Identity,
+                        copyOptions);
 
-                trans.Commit();
+                    trans.Commit();
+                }
             }
-        }
-        catch (Exception ex)
-        {
-            TaskDialog.Show("Export Failed",
-                $"Failed to export elements.\n\n" +
-                $"Error: {ex.InnerException?.Message ?? ex.Message}");
-            return Result.Failed;
-        }
+            catch (Exception ex)
+            {
+                TaskDialog.Show("Export Failed",
+                    $"Failed to export elements.\n\n" +
+                    $"Error: {ex.InnerException?.Message ?? ex.Message}");
+                return Result.Failed;
+            }
 
-        // Save the new document as .rvt
-        string filePath = saveFileDialog.FileName;
+            // Save the new document as .rvt
+            string filePath = saveFileDialog.FileName;
 
-        try
-        {
-            SaveAsOptions saveAsOptions = new SaveAsOptions { OverwriteExistingFile = true };
-            newDoc.SaveAs(filePath, saveAsOptions);
-        }
-        catch (Exception ex)
-        {
-            TaskDialog.Show("Error", $"Failed to save document: {ex.Message}");
-            return Result.Failed;
-        }
+            try
+            {
+                SaveAsOptions saveAsOptions = new SaveAsOptions { OverwriteExistingFile = true };
+                newDoc.SaveAs(filePath, saveAsOptions);
+            }
+            catch (Exception ex)
+            {
+                TaskDialog.Show("Error", $"Failed to save document: {ex.Message}");
+                return Result.Failed;
+            }
 
-        return Result.Succeeded;
+            return Result.Succeeded;
+        }
+        finally
+        {
+            // API-created docs are never shown in the UI; close it or it lingers in the
+            // Revit session and keeps being re-registered by the document heartbeat.
+            try { newDoc.Close(false); } catch { }
+        }
     }
 }
