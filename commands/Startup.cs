@@ -105,7 +105,11 @@ namespace RevitBallet.Commands
             {
                 if (Directory.Exists(folderPath))
                 {
-                    Directory.Delete(folderPath, recursive: true);
+                    // Probe by renaming: a directory cannot be renamed while any file below it is open, so a folder another
+                    // Revit session has loaded is left whole instead of being half deleted (which strips its engine.json files).
+                    string trash = folderPath.TrimEnd('\\', '/') + ".trash." + Guid.NewGuid().ToString("N").Substring(0, 8);
+                    Directory.Move(folderPath, trash);
+                    try { Directory.Delete(trash, recursive: true); } catch { }
                 }
             }
             catch

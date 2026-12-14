@@ -804,11 +804,55 @@ namespace RevitBalletInstaller
             try
             {
                 foreach (string dir in Directory.GetDirectories(addinsPath, "revit-ballet.update*"))
-                {
-                    try { Directory.Delete(dir, true); } catch { }
-                }
+                    TryDeleteFolderIfUnused(dir);
+                foreach (string dir in Directory.GetDirectories(addinsPath, "revit-ballet.staging.*"))
+                    TryDeleteFolderIfUnused(dir);
             }
             catch { }
+        }
+
+        /// <summary>
+        /// Deletes a folder only when nothing in it is in use. A directory cannot be renamed while any file below it is open
+        /// (a loaded revit-ballet.dll is enough), so the rename is the probe: if it works the folder is free and is then
+        /// deleted from its new name, if it fails the folder is left completely untouched. Never a partial delete of a live folder.
+        /// </summary>
+        internal static bool TryDeleteFolderIfUnused(string folder)
+        {
+            try
+            {
+                if (!Directory.Exists(folder)) return true;
+                string trash = folder.TrimEnd('\\', '/') + ".trash." + Guid.NewGuid().ToString("N").Substring(0, 8);
+                Directory.Move(folder, trash);
+                try { Directory.Delete(trash, true); } catch { /* unused junk, retried by the next install */ }
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>Null when the folder holds revit-ballet.dll and every engine under engines/ has its manifest and assembly.</summary>
+        internal static string VerifyStagedInstall(string folder)
+        {
+            if (!File.Exists(Path.Combine(folder, "revit-ballet.dll"))) return "revit-ballet.dll missing";
+            string engines = Path.Combine(folder, "engines");
+            if (!Directory.Exists(engines)) return null; // installed with --engines none
+            foreach (string dir in Directory.GetDirectories(engines))
+            {
+                string name = Path.GetFileName(dir);
+                string manifest = Path.Combine(dir, "engine.json");
+                if (!File.Exists(manifest)) return $"engine {name}: engine.json missing";
+                var m = System.Text.RegularExpressions.Regex.Match(File.ReadAllText(manifest), "\"assembly\"\\s*:\\s*\"([^\"]+)\"");
+                if (!m.Success) return $"engine {name}: engine.json has no assembly";
+                if (!File.Exists(Path.Combine(dir, m.Groups[1].Value))) return $"engine {name}: {m.Groups[1].Value} missing";
+            }
+            return null;
+        }
+
+        /// <summary>Writes the .addin next to its final name and swaps it in, so Revit never reads a half-written manifest.</summary>
+        private static void SaveManifestAtomic(XDocument doc, string path)
+        {
+            string tmp = path + ".tmp";
+            doc.Save(tmp);
+            if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
         }
 
         private void InstallToRevitVersions(string sourceDir)
@@ -847,7 +891,6 @@ namespace RevitBalletInstaller
                 }
 
                 string mainFolder = Path.Combine(installation.AddinsPath, "revit-ballet");
-                string updateFolder = Path.Combine(installation.AddinsPath, "revit-ballet.update");
                 string addinPath = Path.Combine(installation.AddinsPath, "revit-ballet.addin");
 
                 Directory.CreateDirectory(mainFolder);
@@ -907,34 +950,32 @@ namespace RevitBalletInstaller
                 }
                 else
                 {
-                    // Revit is running (or lock prevented main-folder write) — use update folder
-                    string actualUpdateFolder = updateFolder;
-                    Log(2, $"  [Revit {installation.Year}] Revit running, using update folder...");
+                    // Revit is running (or lock prevented main-folder write): stage a COMPLETE copy in a brand-new,
+                    // uniquely named folder and only then point the manifest at it. A folder a running Revit has loaded
+                    // is never deleted, emptied or written to: partially deleting it (Windows keeps the locked files) used
+                    // to leave the live agent without its engine.json files, i.e. "engine not installed".
+                    string stamp = DateTime.Now.ToString("yyyyMMddHHmmssfff");
+                    string stagingFolder = Path.Combine(installation.AddinsPath, $"revit-ballet.staging.{stamp}");
+                    string actualUpdateFolder = Path.Combine(installation.AddinsPath, $"revit-ballet.update.{stamp}");
+                    Log(2, $"  [Revit {installation.Year}] Revit running, staging {actualUpdateFolder}");
 
-                    if (Directory.Exists(updateFolder))
+                    try
                     {
-                        try
-                        {
-                            Directory.Delete(updateFolder, true);
-                        }
-                        catch (IOException)
-                        {
-                            actualUpdateFolder = Path.Combine(installation.AddinsPath,
-                                $"revit-ballet.update.{DateTime.Now:yyyyMMddHHmmss}");
-                        }
-                        catch (UnauthorizedAccessException)
-                        {
-                            actualUpdateFolder = Path.Combine(installation.AddinsPath,
-                                $"revit-ballet.update.{DateTime.Now:yyyyMMddHHmmss}");
-                        }
+                        Directory.CreateDirectory(stagingFolder);
+                        ExtractResource(dllResource, Path.Combine(stagingFolder, "revit-ballet.dll"));
+                        ExtractDependencies(installation.Year, stagingFolder);
+
+                        string problem = VerifyStagedInstall(stagingFolder);
+                        if (problem != null) throw new IOException("staged install incomplete: " + problem);
+
+                        // one rename publishes the finished folder: Revit never sees a half-written update folder
+                        Directory.Move(stagingFolder, actualUpdateFolder);
                     }
-
-                    Directory.CreateDirectory(actualUpdateFolder);
-                    Log(2, $"    update folder: {actualUpdateFolder}");
-
-                    string updateDllPath = Path.Combine(actualUpdateFolder, "revit-ballet.dll");
-                    ExtractResource(dllResource, updateDllPath);
-                    ExtractDependencies(installation.Year, actualUpdateFolder);
+                    catch
+                    {
+                        TryDeleteFolderIfUnused(stagingFolder);
+                        throw; // the manifest still points at the previous, working install
+                    }
 
                     string addinContent = GetResourceText(addinResource);
                     var doc = XDocument.Parse(addinContent);
@@ -948,7 +989,13 @@ namespace RevitBalletInstaller
                         }
                     }
 
-                    doc.Save(addinPath);
+                    SaveManifestAtomic(doc, addinPath);
+
+                    // older staged folders: removed only if nothing inside them is in use (the running session's stays)
+                    foreach (string old in Directory.GetDirectories(installation.AddinsPath, "revit-ballet.update*"))
+                        if (!string.Equals(old, actualUpdateFolder, StringComparison.OrdinalIgnoreCase)) TryDeleteFolderIfUnused(old);
+                    foreach (string old in Directory.GetDirectories(installation.AddinsPath, "revit-ballet.staging.*"))
+                        TryDeleteFolderIfUnused(old);
 
                     installationResults.Add(new InstallationResult
                     {
@@ -1532,7 +1579,12 @@ namespace RevitBalletInstaller
                 }
 
                 // staged updates left by an install that ran while Revit was open
-                try { foreach (string upd in Directory.GetDirectories(yearDir, "revit-ballet.update*")) { try { Directory.Delete(upd, true); } catch { } } } catch { }
+                try
+                {
+                    foreach (string upd in Directory.GetDirectories(yearDir, "revit-ballet.update*")) BalletInstaller.TryDeleteFolderIfUnused(upd);
+                    foreach (string upd in Directory.GetDirectories(yearDir, "revit-ballet.staging.*")) BalletInstaller.TryDeleteFolderIfUnused(upd);
+                }
+                catch { }
             }
         }
 
