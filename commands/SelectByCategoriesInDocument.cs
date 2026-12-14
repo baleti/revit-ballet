@@ -197,7 +197,10 @@ public class SelectByCategoriesInDocument : IExternalCommand
                 if (v.ViewType == ViewType.Section)
                     sectionIds.Add(e.Id);
                 else if (v.ViewType == ViewType.Elevation)
-                    continue;               // listed through their ElevationMarker below
+                {
+                    elevationIds.Add(e.Id);     // elevation viewer element
+                    elevationIds.Add(v.Id);     // the elevation view itself
+                }
                 else
                     calloutIds.Add(e.Id);   // plan/detail/etc. views drawn as callouts
             }
@@ -210,6 +213,10 @@ public class SelectByCategoriesInDocument : IExternalCommand
             foreach (Element e in new FilteredElementCollector(doc)
                 .OfClass(typeof(ElevationMarker)))
                 elevationIds.Add(e.Id);
+
+            // Elevation views themselves (as in the project browser's Elevations)
+            foreach (View ev in allViews.Where(x => x.ViewType == ViewType.Elevation))
+                elevationIds.Add(ev.Id);
 
             sectionIds = sectionIds.Distinct().ToList();
             elevationIds = elevationIds.Distinct().ToList();
