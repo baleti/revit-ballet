@@ -33,6 +33,7 @@ public class HideInView : IExternalCommand
             // Separate selected elements into views/viewports and regular elements
             List<View> targetViews = new List<View>();
             List<ElementId> elementsToHide = new List<ElementId>();
+            bool sheetMode = false;
 
             foreach (ElementId id in selectedElementIds)
             {
@@ -83,14 +84,31 @@ public class HideInView : IExternalCommand
             // If no views/viewports selected, use current active view
             if (targetViews.Count == 0)
             {
-                // Check if active view supports element hiding
-                if (activeView is ViewSheet || activeView is ViewSchedule)
+                // On a sheet, target every model view placed on it (hidden permanently)
+                if (activeView is ViewSheet activeSheet)
+                {
+                    foreach (ElementId vpId in activeSheet.GetAllViewports())
+                    {
+                        Viewport vp = doc.GetElement(vpId) as Viewport;
+                        View vpView = vp == null ? null : doc.GetElement(vp.ViewId) as View;
+                        if (vpView != null && !(vpView is ViewSchedule))
+                            targetViews.Add(vpView);
+                    }
+                    sheetMode = true;
+                    if (targetViews.Count == 0)
+                    {
+                        TaskDialog.Show("Error", "No views on this sheet to hide elements in.");
+                        return Result.Failed;
+                    }
+                }
+                else if (activeView is ViewSchedule)
                 {
                     TaskDialog.Show("Error",
                         "Cannot hide elements in this view type.\n" +
-                        "Element hiding is not supported in sheets or schedules.");
+                        "Element hiding is not supported in schedules.");
                     return Result.Failed;
                 }
+                else
                 targetViews.Add(activeView);
             }
 
@@ -120,6 +138,12 @@ public class HideInView : IExternalCommand
 
                     if (validElementsToHide.Count == 0)
                         continue;
+
+                    if (sheetMode)
+                    {
+                        targetView.HideElements(validElementsToHide);
+                        continue;
+                    }
 
                     // Get all currently visible elements in this view
                     HashSet<ElementId> currentlyVisibleIds = new HashSet<ElementId>();
