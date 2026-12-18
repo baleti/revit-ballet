@@ -841,6 +841,10 @@ namespace RevitBallet.Commands.GridUi
         /// <summary>Corner radius of the window in DIPs as Windows will draw it right now (0 = square).</summary>
         double CornerR() { return dwmRounds && WindowState == WindowState.Normal ? 8 : 0; }
 
+        int cascadeIndex;
+        /// <summary>Several grids of one command: the window opens down-right of the centred spot by <paramref name="index"/> steps, so they do not stack exactly. Call before Show.</summary>
+        public void Cascade(int index) { cascadeIndex = index; }
+
         /// <summary>Size to the content (columns and rows) and centre on the given work area (device pixels), or span all of it.</summary>
         public void PlaceOn(System.Drawing.Rectangle workArea, bool span)
         {
@@ -853,6 +857,11 @@ namespace RevitBallet.Commands.GridUi
             Width = w; Height = h;
             Left = span ? waL : waL + (waW - w) / 2;
             Top = waT + (waH - h) / 2;
+            if (!span && cascadeIndex > 0)
+            {
+                double off = 32 * cascadeIndex;
+                Left = Math.Min(Left + off, Math.Max(waL, waL + waW - w)); Top = Math.Min(Top + off, Math.Max(waT, waT + waH - h));
+            }
             originalBounds = new Rect(Left, Top, Width, Height);
             screenState = span ? System.Windows.Forms.Screen.AllScreens.Length : 0;
             UpdateFrame();

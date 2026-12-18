@@ -50,6 +50,7 @@ public partial class CustomGUIs
 
     private static readonly Dictionary<string, ModelessGrid> _openModeless = new Dictionary<string, ModelessGrid>();
     private static bool _closingHooked;
+    private static int _modelessSeq;
 
     internal static void PrepareModelessEntries(List<Dictionary<string, object>> entries, object uidoc)
     {
@@ -66,7 +67,7 @@ public partial class CustomGUIs
     /// Enter / double click (and Space with an empty search) hand the selected entries to <paramref name="onActivate"/>, which runs in a valid
     /// Revit API context (ExternalEvent), so it may open transactions, change the selection or switch views; the grid stays open unless
     /// <paramref name="closeOnActivate"/>. Edits stay pending (apply on demand, the default) until Ctrl+Space (grid stays open) or Enter (closes); Esc discards. Pass applyOnDemand: false for live apply.
-    /// Calling it again for the same <paramref name="commandName"/> brings the open window to the front instead of opening a second one.
+    /// Calling it again for the same <paramref name="commandName"/> brings the open window to the front instead of opening a second one, unless <paramref name="allowMultiple"/> (each call then opens its own grid).
     /// Must be called from a Revit command (API context); returns null when there is nothing to show.
     /// </summary>
     public static ModelessGrid DataGridModeless(
@@ -81,12 +82,16 @@ public partial class CustomGUIs
         bool applyOnDemand = true,
         bool refreshIfOpen = false,
         Action<List<Dictionary<string, object>>> onSelectInRevit = null,
-        bool reloadOnModelChange = false)
+        bool reloadOnModelChange = false,
+        bool allowMultiple = false)
     {
         if (entries == null || propertyNames == null || propertyNames.Count == 0) return null;
         if (string.IsNullOrWhiteSpace(commandName)) commandName = InferCommandNameFromCallStack();
         ModelessGrid existing;
-        if (!string.IsNullOrWhiteSpace(commandName) && _openModeless.TryGetValue(commandName, out existing) && existing.IsOpen)
+        // allowMultiple: every call opens its own window (registered under a unique key), never reuses the open one
+        string key = commandName;
+        if (allowMultiple) key = commandName + "#" + (++_modelessSeq);
+        if (!allowMultiple && !string.IsNullOrWhiteSpace(commandName) && _openModeless.TryGetValue(commandName, out existing) && existing.IsOpen)
         {
             if (refreshIfOpen && !HasPendingEdits()) existing.Refresh(entries);
             if (!_quietRefresh) existing.Activate();
@@ -108,10 +113,11 @@ public partial class CustomGUIs
         // the blocking grid scrolled the initial selection (e.g. the open sheet) into view; without this it is selected but off screen
         if (firstSelected >= 0) win.Loaded += (s, e) => win.Grid.ScrollRowToCenter(firstSelected);
         win.Modeless = true;
+        if (allowMultiple) win.Cascade(_openModeless.Values.Count(g => g.IsOpen && g.CommandName == commandName) % 8);
         win.ApplyOnDemand = applyOnDemand;
         if (onSelectInRevit != null) win.SelectInRevit = rows => dispatcher.Post(app => { try { onSelectInRevit(rows); } catch (Exception ex) { ReportModelessError("select in Revit", ex); } });
         var grid = new ModelessGrid { Window = win, Session = session, UIDocument = uidoc, CommandName = commandName, IsOpen = true };
-        if (!string.IsNullOrWhiteSpace(commandName)) _openModeless[commandName] = grid;
+        if (!string.IsNullOrWhiteSpace(key)) _openModeless[key] = grid;
         HookDocumentClosing(dispatcher);
         if (reloadOnModelChange) HookDocumentChanged((uidoc as Autodesk.Revit.UI.UIDocument)?.Application);
 
@@ -133,7 +139,7 @@ public partial class CustomGUIs
         {
             grid.IsOpen = false;
             if (applyOnDemand && !win.WasAccepted) { _pendingCellEdits.Clear(); _modifiedEntries.Clear(); }      // Esc or close: the pending edits are dropped
-            if (!string.IsNullOrWhiteSpace(commandName) && _openModeless.TryGetValue(commandName, out var cur) && cur == grid) _openModeless.Remove(commandName);
+            if (!string.IsNullOrWhiteSpace(key) && _openModeless.TryGetValue(key, out var cur) && cur == grid) _openModeless.Remove(key);
             host.EditModeChanged(false);
             grid.RaiseClosed();
         };

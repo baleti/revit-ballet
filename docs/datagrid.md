@@ -115,7 +115,7 @@ CustomGUIs.DataGridNavigator(gridData, columns, initialSelectionIndices,
   `onEditsApplied` runs. Only one grid can be in edit mode at a time because the pending-edit state is shared.
 * Entries are tagged with the document the grid was opened for (`__Document`), so switching documents cannot send edits to the wrong one;
   a grid closes with its document.
-* Calling the same command again brings the open window to the front instead of opening a second one.
+* Calling the same command again brings the open window to the front instead of opening a second one. Exception: `DataGrid` (DD) opens a new grid every time (`allowMultiple`, cascaded 32 px down-right so they do not stack), so several tables can stay open side by side.
 * `ModelessGrid` (returned by `DataGridModeless`) has `Close()`, `Activate()`, `Refresh(entries)` and a `Closed` event.
 * Converted so far: `OpenViewInDocument`, `OpenSheetInDocument`, `OpenSheetsInDocument`. Commands whose code continues after the grid
   with a transaction on the result should keep the blocking `DataGrid()`; converting them means moving that code into the callback.

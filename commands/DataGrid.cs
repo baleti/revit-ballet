@@ -888,6 +888,8 @@ public abstract class ListElementsBase : IExternalCommand
     public abstract bool SpanAllScreens { get; }
     public abstract bool UseSelectedElements { get; }
     public abstract bool IncludeParameters { get; }
+    /// <summary>True: invoking the command while its grid is open opens another grid instead of refreshing/focusing the open one.</summary>
+    public virtual bool AllowMultipleGrids => false;
 
     public Result Execute(ExternalCommandData cData, ref string message, ElementSet elements)
     {
@@ -990,7 +992,7 @@ public abstract class ListElementsBase : IExternalCommand
                     var uiApp = cData.Application;
                     var grid = CustomGUIs.DataGridModeless(elementData, propertyNames, GetType().Name,
                         rows => { var active = uiApp.ActiveUIDocument; if (active != null && rows.Count > 0) SelectChosenRows(active, rows); },
-                        closeOnActivate: true, applyOnDemand: true, refreshIfOpen: true,
+                        closeOnActivate: true, applyOnDemand: true, refreshIfOpen: true, allowMultiple: AllowMultipleGrids,
                         onSelectInRevit: rows => { var active = uiApp.ActiveUIDocument; if (active != null && rows.Count > 0) SelectChosenRows(active, rows); });
                     if (grid != null) return Result.Succeeded;
                 }
@@ -1133,5 +1135,6 @@ public class DataGrid : ListElementsBase
     public override bool SpanAllScreens      => false;
     public override bool UseSelectedElements => true;
     public override bool IncludeParameters   => true;
+    public override bool AllowMultipleGrids  => true;
 }
 
